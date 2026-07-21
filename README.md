@@ -9,7 +9,7 @@ Claude agent surfaces.
 
 | Skill | What it does |
 |---|---|
-| [token-efficiency](skills/token-efficiency/SKILL.md) | Applies to every response, not one task type. Governs how Claude reasons and writes so output uses fewer tokens without losing accuracy — trimming filler, redundant restatement, unnecessary verification loops, and bloated code, while keeping reasoning sharp and structured. Includes [worked before/after examples](skills/token-efficiency/references/examples.md). |
+| [token-efficiency](skills/token-efficiency/SKILL.md) | Applies to every response, not one task type. Governs how Claude reasons, writes, uses tools, and manages its own context so output and context growth stay small without losing accuracy — trimming filler, redundant restatement, unnecessary verification loops, redundant re-reads, and bloated code. Ships an [always-on hook layer](skills/token-efficiency/hooks/README.md), [worked before/after examples](skills/token-efficiency/references/examples.md), and an [A/B measurement harness](skills/token-efficiency/evals/measure.py). |
 
 ## Installing a skill
 
@@ -23,12 +23,33 @@ cp -r claude-skills/skills/token-efficiency ~/.claude/skills/token-efficiency
 Claude Code picks up skills from `~/.claude/skills/` (user-level) or
 `.claude/skills/` (project-level) automatically — no restart required.
 
+### Always-on skills
+
+Skills are model-invoked: only `name` and `description` sit in context, and the model
+decides whether to load the body. For a skill that is supposed to govern *every*
+response, that isn't enough — it fires early in a session and drifts out of effect.
+
+`token-efficiency` solves this with hooks, which run in the harness rather than being
+requests to the model:
+
+```bash
+python ~/.claude/skills/token-efficiency/hooks/install.py --dry-run
+python ~/.claude/skills/token-efficiency/hooks/install.py
+```
+
+The install is additive and idempotent — existing hooks on the same events are kept.
+See [hooks/README.md](skills/token-efficiency/hooks/README.md) for what each one does
+and how to tune or remove them.
+
 ## Structure
 
 ```
 skills/
 └── <skill-name>/
     ├── SKILL.md          — required: YAML frontmatter (name, description) + instructions
+    ├── CORE.md           — optional: the always-on subset, injected by a hook each turn
+    ├── hooks/            — optional: harness-level enforcement + install.py
+    ├── evals/            — optional: eval prompts and a measurement harness
     └── references/       — optional: supporting docs loaded on demand, not on every trigger
 ```
 

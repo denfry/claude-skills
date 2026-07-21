@@ -63,6 +63,76 @@ Efficient response: a single targeted edit —
 with one line of prose: "Bumped `DEFAULT_TIMEOUT` in `parse_config` (config.py:14) to
 30." No restatement of the surrounding function, no re-paste of unrelated code.
 
+## Agentic tool use
+
+**Task:** "Find where `retry_count` is used and bump the default to 5."
+
+Bloated trajectory:
+> 1. Read the entire `config.py` (400 lines) top to bottom looking for `retry_count`.
+> 2. Find it on line 212, edit it.
+> 3. Read `config.py` again to confirm the edit landed.
+> 4. Read three unrelated files "just in case they also reference it."
+> 5. Reply by pasting the full new `config.py` back into the chat.
+
+Efficient trajectory:
+> 1. Grep for `retry_count` across the repo — two hits: `config.py:212` (the default)
+>    and `client.py:88` (a call site that doesn't need changing).
+> 2. Edit `config.py:212` directly with a targeted diff.
+> 3. Reply: "Bumped the default in `config.py:212` from 3 to 5. `client.py:88` calls
+>    it but doesn't hardcode the value, so no change needed there."
+
+The efficient version searches instead of reading blind, trusts the edit tool instead
+of re-reading to confirm, doesn't chase files with no evidence they're relevant, and
+reports the change by location instead of re-pasting the file.
+
+**Task:** "Check whether the staging and prod configs match, and run the test suite."
+
+Bloated: reads the staging config, summarizes it in prose, reads the prod config,
+summarizes it in prose, then does a third pass narrating a manual diff — three serial
+tool calls where two could have run together, followed by a summary long enough to
+re-derive the diff from scratch. Then runs the full test suite, then reruns it a
+second time "to double check" even though nothing changed and it passed cleanly the
+first time.
+
+Efficient: reads both config files in the same turn (they don't depend on each
+other), diffs them directly, and reports only the deltas: "Configs match except
+`timeout_ms` (staging: 2000, prod: 5000)." Runs the test suite once; since it passed
+and nothing changed afterward, does not rerun it.
+
+## Context management
+
+**Task:** "Migrate all 30 API handlers off the deprecated `AuthClient`."
+
+Bloated trajectory: reads all 30 handler files up front "to understand the shape of the
+work," then starts editing. By handler 12 the window holds 30 full files plus 12 diffs,
+the model has started re-reading files it already saw because it no longer trusts what's
+in context, and a compaction lands mid-task — taking with it the two exceptions
+discovered at handler 4 that were never written down. Those get rediscovered the
+expensive way.
+
+Efficient trajectory:
+> 1. Grep for `AuthClient` — 30 files, with the call-site line for each.
+> 2. Read *one* handler in full to learn the pattern. Write `migration-notes.md`: the
+>    transformation, the file list with checkboxes, and an "exceptions" section.
+> 3. Migrate in batches, reading only the relevant line range of each file. Append any
+>    exception to the notes file the moment it's found.
+> 4. After each batch, the durable state is the notes file — not the context window.
+
+The efficient version retrieves just-in-time instead of just-in-case, keeps the
+load-bearing state in a file that survives compaction, and never carries 30 full files
+of raw evidence forward when a 30-line checklist encodes the same thing.
+
+**Task:** "Which of our services still talk to the legacy billing DB?"
+
+Bloated: greps across a large monorepo, gets 400 hits, and pulls all of them into the
+main context to sift through — after which every subsequent turn in the session reasons
+around 400 lines of mostly-irrelevant match output.
+
+Efficient: dispatches a subagent to run the search and return just the service names
+with one example call site each. The raw 400 hits live and die in the subagent's
+context; the main session receives eight lines. This is a context decision, not a
+parallelism one — it would be worth doing even if it were slower.
+
 ## Common filler to cut
 
 | Filler | Why it adds nothing |
@@ -85,3 +155,11 @@ with one line of prose: "Bumped `DEFAULT_TIMEOUT` in `parse_config` (config.py:1
   wrong and redoing the work.
 - User: "Give me a thorough security review of this diff" — this is an explicit
   request for depth; don't apply brevity defaults against it.
+- After making a risky change (a migration, a config touching prod) — actually run
+  the test/build/check rather than skipping it to save a tool call and asserting it
+  probably works. A wrong "it works" costs a full debugging round-trip; the check
+  itself is cheap by comparison.
+- When dispatching a subagent — include the specific file paths, prior findings, and
+  constraints it needs, even though that lengthens the prompt. A subagent that has to
+  re-discover context you already had costs more (its own searches, plus a follow-up
+  round-trip if it guesses wrong) than the extra context would have.

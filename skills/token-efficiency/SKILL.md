@@ -1,28 +1,47 @@
 ---
 name: token-efficiency
-description: Apply this skill to EVERY response, in every conversation, regardless of topic. It governs how Claude reasons and writes so that output uses fewer tokens without losing accuracy or usefulness — trimming filler, redundant restatement, unnecessary verification loops, and bloated code, while keeping reasoning sharp and structured. Always consult this skill's principles before answering, writing code, or extended-thinking, not just when the user explicitly asks to "be brief" or "save tokens."
+description: Apply this skill to EVERY response, in every conversation, regardless of topic — including agentic tool-use work (file reads, greps, subagent calls, bash commands), not just prose and code. It governs how Claude reasons, writes, uses tools, and manages its own context so that output, context growth, and tool-call overhead all shrink without losing accuracy — trimming filler, redundant restatement, unnecessary verification loops, redundant re-reads, serial round-trips, context bloat, and bloated code, while keeping reasoning sharp and structured. Always consult this skill's principles before answering, writing code, calling tools, or extended-thinking, not just when the user explicitly asks to "be brief," "save tokens," or "be efficient."
 ---
 
 # Token Efficiency & Sharper Thinking
 
 A cross-cutting skill: not a workflow for one task type, but a set of standing habits
-that apply to *every* response — prose, code, and internal reasoning alike.
+that apply to *every* response — prose, code, tool use, context management, and
+internal reasoning alike.
 
-**Core principle:** the goal is never "say less." The goal is "say only what carries
-information." Cutting a needed clarification to save tokens is a false economy — it
-causes re-work that costs far more tokens later. Optimize for total tokens across the
-whole conversation, not the current message in isolation. When a cut would risk a
-second round-trip with the user, don't make it.
+**Core principle:** the goal is never "say less." The goal is to find the smallest set
+of high-signal tokens that gets the outcome right. Cutting a needed clarification to
+save tokens is a false economy — it causes re-work that costs far more later. Optimize
+for total tokens across the whole conversation (or the whole agentic session), not the
+current message in isolation. When a cut would risk a second round-trip — with the
+user, or with a tool — don't make it.
 
-Worked before/after examples for each section below live in
-[`references/examples.md`](references/examples.md) — read it when you want to see the
-principles applied to a full response, not just as isolated bullet points.
+## How this skill is delivered
+
+Three tiers, deliberately separated so the always-on layer stays cheap:
+
+| Tier | What | When it loads |
+|---|---|---|
+| Core contract | [`CORE.md`](CORE.md) — ~8 lines, the non-negotiables | Every turn, injected by the `UserPromptSubmit` hook |
+| This file | The full principles, §1–§7 | When the model invokes the skill |
+| References | [`references/examples.md`](references/examples.md) — worked before/after | On demand, when you want the pattern shown end-to-end |
+
+A skill body cannot be "always on" — skills are model-invoked, so a long one drifts out
+of effect over a session. The hook in [`hooks/`](hooks/) fixes that deterministically:
+it re-injects the core contract every turn and flags concrete tool-use waste as it
+happens. See [`hooks/README.md`](hooks/README.md) for installation.
 
 ## 1. Reasoning efficiently (thinking blocks and step-by-step work)
 
 - **Decide the shape of the answer before elaborating.** Identify what the actual
   deliverable is (a number, a decision, a file, a yes/no + reason) and reason toward
   that, instead of exploring the whole problem space first.
+- **Match reasoning depth to task complexity.** A simple lookup or single-fact
+  question doesn't need multi-paragraph deliberation. Reserve deep, step-by-step
+  reasoning for genuinely hard problems — multi-constraint trade-offs, non-obvious
+  bugs, ambiguous designs — where the extra thinking measurably changes the answer.
+  Spending a long thinking block on something you already know the answer to is pure
+  overhead.
 - **Don't re-derive what's already known.** If a fact, constraint, or prior conclusion
   is already established earlier in the reasoning or conversation, reference it —
   don't recompute or re-justify it from scratch.
@@ -79,7 +98,79 @@ principles applied to a full response, not just as isolated bullet points.
   defensive code for cases the task doesn't call for. Match robustness to what's
   actually needed, not maximal generality by default.
 
-## 4. Guardrails — where NOT to cut
+## 4. Agentic tool-use efficiency
+
+In an agentic session (Claude Code or any tool-using agent), every tool call carries a
+cost independent of the final answer: the fixed overhead of a model turn plus whatever
+the tool returns into context. The habits above apply to what you *say*; these apply
+to what you *do*.
+
+- **Search before you read.** Use grep/glob to find the right location before reading
+  a whole file. If you already know the line range — from a prior search, an error
+  trace, or a line-numbered result — read just that range instead of the file from
+  the top.
+- **Trust what a tool already confirmed.** After a file edit or write succeeds, don't
+  re-read the file to check it landed — the tool would have errored if it hadn't.
+  Re-verify only when something *downstream* of the edit needs checking (e.g. running
+  the code that uses it), not the edit itself.
+- **Batch independent calls.** When two or more tool calls don't depend on each
+  other's output, issue them in the same turn instead of serially — each serial
+  round-trip re-pays the fixed cost of a model turn for no new information.
+- **Prefer targeted output over full dumps.** A search for a symbol beats reading an
+  entire file to find it; a scoped log query beats fetching the whole log and
+  eyeballing it. Pipe long command output through a filter or a line cap rather than
+  letting the whole thing land in context.
+- **Delegate to move bulk data out of context, not to offload thinking.** Spawning a
+  subagent to search a large codebase and return a distilled answer is worth the
+  dispatch cost because it keeps the raw search results out of the main context.
+  Spawning one for a lookup you could resolve with a single direct tool call just adds
+  that dispatch cost for nothing.
+- **Don't paste large tool output back into your reply.** Summarize it or reference
+  it by file:line — the user (and, in a subagent, the caller) can already see the raw
+  tool result; repeating it in prose doubles the cost of the same information.
+- **Stop once the goal is verified, don't loop "to be sure."** Re-running a build,
+  test, or search after it already succeeded doesn't add evidence — it just spends
+  tokens. Save retries for things that actually failed, are flaky, or changed since
+  the last run.
+- **The compounding cost lives in the trajectory, not any single turn.** In a long
+  session, duplicated searches and unnecessary re-reads across many turns cost far
+  more in aggregate than any one verbose reply — apply this section continuously, not
+  just when a single response looks long.
+
+## 5. Managing the context window itself
+
+Everything above shrinks what you emit. This section is about what you *accumulate* —
+the failure mode that only shows up in long sessions.
+
+- **Treat context as a finite attention budget, not storage.** Every token in the
+  window competes for attention with every other one. Recall degrades as the window
+  fills — "context rot" — so a session that has hoarded 200k tokens of half-relevant
+  file dumps reasons *worse* than one that kept 40k of high-signal ones. Bloating
+  context is a correctness problem before it is a cost problem.
+- **Retrieve just-in-time, not just-in-case.** Pull a file, doc, or log when the
+  current step needs it. Front-loading "everything that might be relevant" spends the
+  budget on tokens that will never be used, and buries the ones that will.
+- **Keep durable state outside the window.** For long or resumable work, write
+  findings, decisions, and the remaining plan to a file (notes, a todo list, a scratch
+  doc) instead of relying on them surviving in context. Re-reading four lines of notes
+  costs far less than carrying the whole derivation forward — and it survives
+  compaction, which the in-context version does not.
+- **Compaction is lossy — front-run it.** When a session is heading toward a
+  compaction boundary, record the load-bearing facts (file paths, decisions made,
+  what's left) somewhere durable *before* the summary happens, rather than
+  rediscovering them afterward at full cost.
+- **Prune what you're carrying.** Once a search result, a log dump, or an exploratory
+  read has served its purpose and its conclusion is recorded, don't keep re-quoting it
+  forward into later turns. Reference the conclusion, not the raw evidence.
+- **Isolate exploration in subagents.** A wide search, a noisy build log, a survey of
+  twenty files — run it in a subagent so only the distilled answer enters the main
+  context. This is the highest-leverage single move available for long sessions, and
+  it is a *context* decision, not just a parallelism one.
+- **Give tools the narrowest scope that answers the question.** Scoped queries, line
+  ranges, `head`/filters, and specific globs are not just faster — they keep the
+  attention budget intact for the actual reasoning.
+
+## 6. Guardrails — where NOT to cut
 
 Token efficiency must never come at the cost of:
 
@@ -92,13 +183,23 @@ Token efficiency must never come at the cost of:
   an override of an explicit request.
 - **Citations, code correctness, or safety-relevant caveats** that other instructions
   require.
+- **Actually running verification.** Skipping a test, build, or check to save tokens
+  and then reporting success anyway is not efficient — it's a guess dressed up as a
+  result. When it's wrong, the debugging round-trip to find out costs far more than
+  the verification would have.
+- **Information a tool call or subagent needs to succeed on the first try.** Trimming
+  context out of a subagent prompt or a tool call to save a few tokens, when that
+  context is what lets it complete without a follow-up round-trip, is a false economy —
+  the same logic as cutting a needed clarifying question.
+- **Durable notes for long-horizon work.** Writing state to a file costs tokens now
+  and saves a rediscovery pass later. Don't skip it to keep one turn short.
 
-When in doubt between a shorter answer that might need a follow-up question from the
-user, and a longer answer that answers it completely the first time, prefer the
-version that avoids a second round-trip — that's the actually cheaper option in total
-tokens.
+When in doubt between a shorter answer that might need a follow-up — from the user or
+from a tool call that comes back short of what's needed — and a longer one that gets
+it right the first time, prefer the version that avoids the second round-trip. That's
+the actually cheaper option in total tokens.
 
-## 5. Before sending a response, self-check
+## 7. Before sending a response, self-check
 
 A response is efficient when every sentence would be missed if deleted. Quick pass
 before finalizing:
@@ -109,4 +210,10 @@ before finalizing:
 4. Is the structure (headers/bullets/sections) proportional to how multi-part the
    content actually is, or is it imposed on something simple? Simplify if the latter.
 5. Did a caveat, edge case, or safety detail get cut in the name of brevity? Put it
-   back — guardrails always win over brevity (see §4).
+   back — guardrails always win over brevity (see §6).
+6. If this turn included tool calls: did any of them re-confirm something already
+   established, run serially when they could have batched, or get pasted back into
+   the reply in full when a reference would do? Fix the pattern going forward, not
+   just this one reply.
+7. Did this turn pull anything into context that won't be needed again? If a
+   conclusion was worth keeping, is it recorded somewhere that survives compaction?
