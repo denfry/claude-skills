@@ -10,7 +10,7 @@ deterministic rather than advisory.
 
 | Hook | Event | What it does |
 |---|---|---|
-| `efficiency_core.py` | `UserPromptSubmit` | Re-injects the core contract every turn. Full text on turn 1 and every 10th turn, one line otherwise, and the depth *guardrail* instead of the brevity rules when the prompt asks for thoroughness (English or Russian). |
+| `efficiency_core.py` | `UserPromptSubmit` | Re-injects the core contract every turn. Full text on turn 1 and every 10th turn, one line otherwise, and the depth *guardrail* instead of the brevity rules when the prompt asks for thoroughness (detected in 12+ languages: EN, RU, UK, ES, PT, IT, FR, DE, ZH, JA, KO). |
 | `trajectory_guard.py` | `PostToolUse` | Watches the trajectory and speaks only on a concrete waste pattern: re-reading an unchanged range, reading a file back after this turn's own edit, reading a large file whole with no prior search, or re-running a build/test that already ran. |
 | `session_report.py` | `Stop` | On every task completion, parses the transcript and shows the user a one-line usage report — wall-clock time, input/output tokens, cache hit rate, tool calls — plus one targeted optimization tip. Sent as `systemMessage`, so it displays in the terminal but costs zero model tokens. Also appends per-turn metrics to `~/.claude/state/token-efficiency/metrics.jsonl`, and reports accumulated waste into the conversation only once enough of it has piled up to be worth saying. |
 

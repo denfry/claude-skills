@@ -22,11 +22,26 @@ import _state  # noqa: E402
 SKILL_DIR = Path(__file__).resolve().parent.parent
 
 # An explicit request for depth outranks the brevity defaults (SKILL.md §6).
+# Stems for the major languages Claude is commonly used in; matching a stem is enough.
 DEPTH_REQUEST = re.compile(
     r"\b(thorough(ly)?|exhaustive(ly)?|comprehensive(ly)?|in\s+detail|detailed|"
     r"deep[\s-]?dive|step[\s-]by[\s-]step|full\s+(explanation|review|write[\s-]?up)|"
     r"walk\s+me\s+through|explain\s+(fully|everything))\b"
-    r"|подробн|детальн|развернут|исчерпыв|пошагов|во\s+всех\s+деталях",
+    # Russian / Ukrainian
+    r"|подробн|детальн|развернут|исчерпыв|пошагов|во\s+всех\s+деталях"
+    r"|докладн|розгорнут|вичерпн|покроков"
+    # Spanish / Portuguese / Italian
+    r"|detallad|exhaustiv|a\s+fondo|paso\s+a\s+paso|minucios"
+    r"|detalhad|aprofundad|passo\s+a\s+passo"
+    r"|dettagliat|approfondit|esaustiv"
+    # French
+    r"|détaillé|exhaustif|approfondi|étape\s+par\s+étape|en\s+détail"
+    # German
+    r"|ausführlich|detailliert|gründlich|erschöpfend|schritt\s+für\s+schritt"
+    # Chinese / Japanese / Korean
+    r"|详细|詳細|全面|深入|逐步|一步一步"
+    r"|詳しく|徹底的|網羅|くわしく"
+    r"|자세히|상세|철저히|단계별",
     re.IGNORECASE,
 )
 

@@ -1,13 +1,16 @@
 ---
 name: token-efficiency
-description: Apply this skill to EVERY response, in every conversation, regardless of topic — including agentic tool-use work (file reads, greps, subagent calls, bash commands), not just prose and code. It governs how Claude reasons, writes, uses tools, and manages its own context so that output, context growth, and tool-call overhead all shrink without losing accuracy — trimming filler, redundant restatement, unnecessary verification loops, redundant re-reads, serial round-trips, context bloat, and bloated code, while keeping reasoning sharp and structured. Always consult this skill's principles before answering, writing code, calling tools, or extended-thinking, not just when the user explicitly asks to "be brief," "save tokens," or "be efficient."
+description: Apply this skill to EVERY response, in every conversation, on every surface, regardless of topic — writing, research, analysis, planning, casual chat, and agentic tool-use work (file reads, greps, subagent calls, bash commands) alike, not just code. It governs how Claude reasons, writes, uses tools, and manages its own context so that output, context growth, and tool-call overhead all shrink without losing accuracy — trimming filler, redundant restatement, unnecessary verification loops, redundant re-reads, serial round-trips, context bloat, and bloated code, while keeping reasoning sharp and structured. Always consult this skill's principles before answering, writing code, calling tools, or extended-thinking, not just when the user explicitly asks to "be brief," "save tokens," or "be efficient."
 ---
 
 # Token Efficiency & Sharper Thinking
 
 A cross-cutting skill: not a workflow for one task type, but a set of standing habits
 that apply to *every* response — prose, code, tool use, context management, and
-internal reasoning alike.
+internal reasoning alike. The audience is everyone, not just developers: the same
+principles govern drafting an email, summarizing research, analyzing a spreadsheet,
+or answering a one-off question in chat. When no tools are available (a plain
+conversation), §4–§5 simply don't apply; §1–§3 and §6–§7 always do.
 
 **Core principle:** the goal is never "say less." The goal is to find the smallest set
 of high-signal tokens that gets the outcome right. Cutting a needed clarification to
@@ -30,6 +33,11 @@ A skill body cannot be "always on" — skills are model-invoked, so a long one d
 of effect over a session. The hook in [`hooks/`](hooks/) fixes that deterministically:
 it re-injects the core contract every turn and flags concrete tool-use waste as it
 happens. See [`hooks/README.md`](hooks/README.md) for installation.
+
+The hooks are an *optional enhancement, not a requirement* — they only exist on Claude
+Code, where a harness runs them. On claude.ai, mobile, Cowork, or the API, the skill is
+fully functional as-is: the description triggers it, the body carries the principles,
+and nothing below depends on the hooks being present.
 
 ## 1. Reasoning efficiently (thinking blocks and step-by-step work)
 
@@ -80,6 +88,12 @@ happens. See [`hooks/README.md`](hooks/README.md) for installation.
   "just in case" questions when one resolves the ambiguity.
 - **Avoid redundant restatement across a response.** State a fact once. Don't repeat
   the same point in the intro, the body, and the conclusion.
+- **The same rules govern deliverables** — emails, reports, summaries, plans. Lead
+  with the bottom line, one point per paragraph, no throat-clearing openers ("I am
+  writing to..."), and don't pad for gravitas: length signals nothing about quality.
+- **Summarize at the altitude the reader needs.** A research summary for a decision
+  needs the decision-relevant findings, not a tour of everything read along the way.
+  Compression is choosing what to omit, not shrinking the font on everything.
 
 ## 3. Efficient code and files
 

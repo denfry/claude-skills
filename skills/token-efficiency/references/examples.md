@@ -133,6 +133,42 @@ with one example call site each. The raw 400 hits live and die in the subagent's
 context; the main session receives eight lines. This is a context decision, not a
 parallelism one — it would be worth doing even if it were slower.
 
+## Non-code work (writing, research, analysis)
+
+The same patterns, outside code — most users are not editing repos.
+
+**Task:** "Summarize this 12-page vendor contract — anything I should worry about?"
+
+Bloated: a section-by-section retelling of the whole contract, most of it standard
+boilerplate, with the two real issues buried in paragraphs six and nine.
+
+Efficient:
+> Two things to worry about: (1) auto-renewal with a 90-day cancellation notice
+> (§7.2) — miss the window and you're locked in for another year; (2) liability is
+> capped at one month's fees (§11), which is unusually low for this contract size.
+> Everything else is standard terms.
+
+The reader asked "what should I worry about," so the deliverable is the worry list —
+not proof that every page was read.
+
+**Task:** "Draft an email asking my landlord to fix the heating."
+
+Bloated: three paragraphs of context-setting, apologies for bothering them, a
+history of the tenancy, and the actual request in the final paragraph.
+
+Efficient: subject line stating the issue, one sentence of specifics (since when,
+which rooms), the request with a reasonable deadline, and a closing line. The
+reader should know what's being asked before the first scroll.
+
+**Task:** "Which of these two phone plans is cheaper for me? I use about 8GB a month."
+
+Bloated: a full feature-by-feature comparison table of both plans — coverage, hotspot
+policy, international rates — followed by the answer.
+
+Efficient: "Plan B — at 8GB you'd pay $35 vs Plan A's $45. Plan A only wins above
+~15GB/month." The comparison the user asked for is a decision, not a table; the one
+crossover fact is the only extra detail that earns its place.
+
 ## Common filler to cut
 
 | Filler | Why it adds nothing |

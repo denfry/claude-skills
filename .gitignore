@@ -4,3 +4,5 @@ __pycache__/
 # Working copies created by evals/measure.py, and a stale local snapshot of the skill
 token-efficiency-workspace/run-*/
 token-efficiency-workspace/skill-snapshot/
+# Eval iteration outputs (responses, grading, benchmarks) — regenerable, not source
+token-efficiency-workspace/iteration-*/
