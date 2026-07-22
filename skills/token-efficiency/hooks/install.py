@@ -20,6 +20,7 @@ HOOKS_DIR = Path(__file__).resolve().parent
 MARKER = "token-efficiency"
 
 ENTRIES = [
+    ("SessionStart", None, "context_budget.py"),
     ("UserPromptSubmit", None, "efficiency_core.py"),
     ("PostToolUse", "Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash", "trajectory_guard.py"),
     ("Stop", None, "session_report.py"),
