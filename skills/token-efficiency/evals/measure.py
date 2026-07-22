@@ -50,6 +50,20 @@ def prepare_run_dir(tag: str) -> Path:
     return run_dir
 
 
+def run_with_retry(prompt: str, run_dir: Path, skill_on: bool, timeout: int,
+                   attempts: int = 4, backoff: int = 20) -> dict:
+    """Back-to-back headless runs get throttled (HTTP 403); retry those with backoff."""
+    for attempt in range(attempts):
+        result = run_once(prompt, run_dir, skill_on, timeout)
+        if not result.get("throttled"):
+            return result
+        if attempt < attempts - 1:
+            wait = backoff * (attempt + 1)
+            print(f"    throttled, retrying in {wait}s ...", flush=True)
+            time.sleep(wait)
+    return result
+
+
 def run_once(prompt: str, run_dir: Path, skill_on: bool, timeout: int) -> dict:
     env = dict(os.environ)
     cmd = [
@@ -71,13 +85,18 @@ def run_once(prompt: str, run_dir: Path, skill_on: bool, timeout: int) -> dict:
     )
     elapsed = time.time() - started
 
-    if proc.returncode != 0:
-        return {"error": (proc.stderr or proc.stdout or "").strip()[:400]}
-
     try:
         result = json.loads(proc.stdout)
     except json.JSONDecodeError:
+        if proc.returncode != 0:
+            return {"error": (proc.stderr or proc.stdout or "").strip()[:400]}
         return {"error": f"unparseable CLI output: {proc.stdout[:200]}"}
+
+    if result.get("is_error") or proc.returncode != 0:
+        return {
+            "error": str(result.get("result") or proc.stderr)[:200],
+            "throttled": result.get("api_error_status") in (403, 429, 529),
+        }
 
     usage = result.get("usage") or {}
     return {
@@ -108,6 +127,8 @@ def main() -> int:
     parser.add_argument("--reps", type=int, default=3)
     parser.add_argument("--only", type=int, nargs="*")
     parser.add_argument("--timeout", type=int, default=600)
+    parser.add_argument("--delay", type=int, default=8,
+                        help="seconds to pause between runs so the CLI isn't throttled")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
 
@@ -133,11 +154,12 @@ def main() -> int:
                 prompt = ev["prompt"].replace("<RUN_DIR>", run_dir.name)
                 print(f"  [{ev['eval_name']}] {arm} rep {rep + 1}/{args.reps} ...", flush=True)
                 try:
-                    result = run_once(prompt, run_dir, skill_on, args.timeout)
+                    result = run_with_retry(prompt, run_dir, skill_on, args.timeout)
                 except subprocess.TimeoutExpired:
                     result = {"error": f"timed out after {args.timeout}s"}
                 if "error" in result:
                     print(f"    failed: {result['error']}")
+                time.sleep(args.delay)
                 result.update(eval=ev["eval_name"], arm=arm, rep=rep)
                 runs.append(result)
                 records.append(result)

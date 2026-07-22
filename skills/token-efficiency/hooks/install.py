@@ -28,7 +28,10 @@ ENTRIES = [
 
 
 def _quote(value: str) -> str:
-    return f'"{value}"' if " " in value else value
+    # Always quote: hook commands run through a shell, and on Windows an unquoted
+    # backslash path gets eaten as escaping (C:\Python314\python.exe ->
+    # C:Python314python.exe: command not found).
+    return f'"{value}"'
 
 
 def _command(script: str) -> str:
