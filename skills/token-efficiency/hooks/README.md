@@ -12,7 +12,7 @@ deterministic rather than advisory.
 |---|---|---|
 | `efficiency_core.py` | `UserPromptSubmit` | Re-injects the core contract every turn. Full text on turn 1 and every 10th turn, one line otherwise, and the depth *guardrail* instead of the brevity rules when the prompt asks for thoroughness (English or Russian). |
 | `trajectory_guard.py` | `PostToolUse` | Watches the trajectory and speaks only on a concrete waste pattern: re-reading an unchanged range, reading a file back after this turn's own edit, reading a large file whole with no prior search, or re-running a build/test that already ran. |
-| `session_report.py` | `Stop` | Appends per-turn metrics to `~/.claude/state/token-efficiency/metrics.jsonl` (free — a file write costs no tokens), and reports accumulated waste into the conversation only once enough of it has piled up to be worth saying. |
+| `session_report.py` | `Stop` | On every task completion, parses the transcript and shows the user a one-line usage report — wall-clock time, input/output tokens, cache hit rate, tool calls — plus one targeted optimization tip. Sent as `systemMessage`, so it displays in the terminal but costs zero model tokens. Also appends per-turn metrics to `~/.claude/state/token-efficiency/metrics.jsonl`, and reports accumulated waste into the conversation only once enough of it has piled up to be worth saying. |
 
 The injection budget is deliberately small: roughly 130 tokens on a refresh turn and 35
 on the others. A hook that re-sent the whole `SKILL.md` every turn would cost more than
@@ -38,6 +38,7 @@ interpreter you want the hooks to use.
 | Env var | Default | Effect |
 |---|---|---|
 | `TOKEN_EFFICIENCY_OFF` | unset | `1` disables all three hooks — used by `evals/measure.py` for the baseline arm |
+| `TOKEN_EFFICIENCY_TASK_REPORT` | `1` | `0` disables the per-task usage report shown after each completed task |
 | `TOKEN_EFFICIENCY_REFRESH` | `10` | Re-inject the full contract every N turns |
 | `TOKEN_EFFICIENCY_MAX_WARN` | `12` | Cap trajectory warnings per session |
 | `TOKEN_EFFICIENCY_REPORT_AT` | `3` | New waste events required before the `Stop` report speaks |
