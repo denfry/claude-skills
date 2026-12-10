@@ -1,6 +1,6 @@
 {
   "name": "denfry-skills",
-  "description": "Skills and plugins for Claude Code by denfry",
+  "description": "Claude Code plugins by denfry: token efficiency, read-only guardrails for production systems, triage, desktop Rust, document preflight, and more",
   "owner": {
     "name": "denfry",
     "url": "https://github.com/denfry"
@@ -15,6 +15,57 @@
       "name": "readonly-guard",
       "source": "./plugins/readonly-guard",
       "description": "Keeps Claude read-only against the systems you name: blocks writes, forbidden API endpoints, forbidden MCP tools and secret files before the call runs, in every permission mode. Rules live in .claude/readonly-guard.json."
+    },
+    {
+      "name": "codebase-index",
+      "source": {
+        "source": "github",
+        "repo": "denfry/codebase-index"
+      },
+      "description": "A precise local map of your codebase: find implementations, trace behaviour and predict change impact with file:line evidence. Needs the CLI: pip install codebase-index",
+      "homepage": "https://github.com/denfry/codebase-index",
+      "license": "MIT",
+      "keywords": [
+        "code-search",
+        "index",
+        "impact-analysis"
+      ]
+    },
+    {
+      "name": "build-polished-websites",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/denfry/build-polished-websites.git",
+        "path": "build-polished-websites"
+      },
+      "description": "Design, build, redesign or review distinctive production websites without the generic AI look: layout, accessibility, technical SEO, CMS platforms and Lighthouse quality gates.",
+      "version": "1.0.0",
+      "homepage": "https://github.com/denfry/build-polished-websites",
+      "license": "MIT",
+      "keywords": [
+        "web",
+        "design",
+        "frontend",
+        "seo",
+        "accessibility"
+      ]
+    },
+    {
+      "name": "agent-sync",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/denfry/agent-sync.git",
+        "path": "skills/agent-sync"
+      },
+      "description": "Coordinate several Claude Code sessions in one repository: presence, task claims, file locks and messages, so parallel agents stop clobbering each other. Needs the CLI: pip install claude-agent-sync",
+      "version": "0.4.0",
+      "homepage": "https://github.com/denfry/agent-sync",
+      "license": "MIT",
+      "keywords": [
+        "multi-agent",
+        "coordination",
+        "locks"
+      ]
     }
   ]
 }
