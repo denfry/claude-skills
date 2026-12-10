@@ -16,9 +16,12 @@ Env:
   TOKEN_EFFICIENCY_REPORT_AT=N    in-context report once N new waste events accumulate (default 3)
 """
 
+from __future__ import annotations
+
 import json
 import os
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -166,6 +169,7 @@ def main() -> None:
 
     _state.append_metric(
         {
+            "ts": int(time.time()),
             "session": session_id,
             "turn": state.get("turn", 0),
             "searches": state.get("searches", 0),

@@ -74,6 +74,14 @@ def main() -> int:
             print(f"error: {args.settings} is not valid JSON ({exc}); refusing to overwrite it")
             return 1
 
+    plugin = [k for k, on in (settings.get("enabledPlugins") or {}).items()
+              if on and k.split("@")[0] == MARKER]
+    if plugin and not args.uninstall:
+        print(f"error: the {plugin[0]} plugin is enabled and already runs these hooks; "
+              "installing them here as well would fire every hook twice. Use the plugin, "
+              "or disable it first (/plugin) and re-run this.")
+        return 1
+
     settings["hooks"] = build_hooks(settings.get("hooks", {}), args.uninstall)
 
     if args.dry_run:

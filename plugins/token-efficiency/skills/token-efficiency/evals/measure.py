@@ -10,12 +10,14 @@ measured. Reports the median of each arm.
     python measure.py --only 0 2         # just those eval ids
     python measure.py --json out.json    # also dump raw per-run records
 
-Requires the `claude` CLI on PATH and an authenticated session.
+Requires the `claude` CLI on PATH and an authenticated session. The skill arm loads
+this checkout as a plugin (`--plugin-dir`), so nothing needs to be installed first; the
+baseline arm sets TOKEN_EFFICIENCY_OFF=1, which also silences any installed copy.
 
 WARNING: runs the agent with --dangerously-skip-permissions so it can edit files
-without prompting. It only ever points at a throwaway copy under
-token-efficiency-workspace/, never the real repo — but don't run it on a machine where
-that flag is unacceptable.
+without prompting. It only ever points at a throwaway copy of evals/fixtures/ in the
+system temp directory, never the real repo — but don't run it on a machine where that
+flag is unacceptable.
 """
 
 import argparse
@@ -24,29 +26,29 @@ import os
 import shutil
 import statistics
 import subprocess
+import tempfile
 import sys
 import time
 from pathlib import Path
 
 EVALS_DIR = Path(__file__).resolve().parent
 SKILL_DIR = EVALS_DIR.parent
-REPO_ROOT = SKILL_DIR.parent.parent
-WORKSPACE = REPO_ROOT / "token-efficiency-workspace"
-SAMPLE_REPO = WORKSPACE / "sample-repo"
+PLUGIN_DIR = SKILL_DIR.parent.parent
+FIXTURES = EVALS_DIR / "fixtures"
+SAMPLE_REPO = FIXTURES / "sample-repo"
+DOCS = FIXTURES / "docs"
 
 # Metrics where lower is better, in the order they are reported.
 METRICS = ["output_tokens", "num_turns", "duration_s", "cost_usd"]
 
 
 def prepare_run_dir(tag: str) -> Path:
-    run_dir = WORKSPACE / f"run-{tag}"
-    if run_dir.exists():
-        shutil.rmtree(run_dir, ignore_errors=True)
-    shutil.copytree(
-        SAMPLE_REPO,
-        run_dir / "sample-repo",
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-    )
+    """A fresh copy of the fixtures outside any repo, so no project CLAUDE.md or settings
+    leak into either arm and edits made by one run never reach the next."""
+    run_dir = Path(tempfile.mkdtemp(prefix=f"te-eval-{tag}-"))
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache")
+    shutil.copytree(SAMPLE_REPO, run_dir / "sample-repo", ignore=ignore)
+    shutil.copytree(DOCS, run_dir / "docs", ignore=ignore)
     return run_dir
 
 
@@ -73,10 +75,14 @@ def run_once(prompt: str, run_dir: Path, skill_on: bool, timeout: int) -> dict:
         "--add-dir", str(run_dir),
     ]
     if not skill_on:
+        # Also silences a globally installed copy of the hooks, so the baseline is clean.
         env["TOKEN_EFFICIENCY_OFF"] = "1"
         cmd += ["--disallowedTools", "Skill"]
     else:
+        # Load the plugin from this checkout: the arm measures the code under test, not
+        # whatever version happens to be installed.
         env.pop("TOKEN_EFFICIENCY_OFF", None)
+        cmd += ["--plugin-dir", str(PLUGIN_DIR)]
 
     started = time.time()
     proc = subprocess.run(
@@ -151,7 +157,7 @@ def main() -> int:
             for rep in range(args.reps):
                 tag = f"{ev['id']}-{arm}-{rep}"
                 run_dir = prepare_run_dir(tag)
-                prompt = ev["prompt"].replace("<RUN_DIR>", run_dir.name)
+                prompt = ev["prompt"].replace("<RUN_PATH>", str(run_dir))
                 print(f"  [{ev['eval_name']}] {arm} rep {rep + 1}/{args.reps} ...", flush=True)
                 try:
                     result = run_with_retry(prompt, run_dir, skill_on, args.timeout)

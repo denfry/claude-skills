@@ -5,15 +5,19 @@ harness invokes it, against a throwaway HOME so no real state or settings are to
 Payload shapes follow https://code.claude.com/docs/en/hooks and real transcripts.
 """
 
+from __future__ import annotations
+
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-HOOKS = Path(__file__).resolve().parent.parent / "skills" / "token-efficiency" / "hooks"
+HOOKS = (Path(__file__).resolve().parent.parent / "plugins" / "token-efficiency" / "skills"
+         / "token-efficiency" / "hooks")
 
 
 @pytest.fixture
@@ -264,3 +268,86 @@ def test_install_is_additive_idempotent_and_reversible(home):
                     "--uninstall"], check=True, capture_output=True)
     data = json.loads(settings.read_text())
     assert data["hooks"] == {"Stop": [{"hooks": [foreign]}]}
+
+
+def test_install_refuses_when_plugin_is_enabled(home):
+    settings = home / "settings.json"
+    settings.write_text(json.dumps({"enabledPlugins": {"token-efficiency@denfry-skills": True}}))
+    proc = subprocess.run([sys.executable, str(HOOKS / "install.py"), "--settings", str(settings)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 1 and "plugin is enabled" in proc.stdout
+    assert "hooks" not in json.loads(settings.read_text())
+
+
+# ------------------------------------------------------------------ plugin packaging
+
+PLUGIN = HOOKS.parent.parent.parent
+
+
+def test_plugin_hooks_reference_existing_scripts():
+    config = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+    scripts = set()
+    for entries in config["hooks"].values():
+        for entry in entries:
+            for h in entry["hooks"]:
+                assert "${CLAUDE_PLUGIN_ROOT}/skills/token-efficiency/hooks/run.sh" in h["command"]
+                scripts.add(h["command"].rsplit(" ", 1)[1])
+    assert scripts == {"context_budget.py", "efficiency_core.py", "trajectory_guard.py",
+                       "session_report.py"}
+    assert all((HOOKS / s).is_file() for s in scripts)
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh")
+def test_launcher_finds_python_and_runs_hook(home):
+    environ = {k: v for k, v in os.environ.items() if not k.startswith("TOKEN_EFFICIENCY_")}
+    environ.update(HOME=str(home), USERPROFILE=str(home), CLAUDE_PLUGIN_DATA=str(home / "data"))
+    payload = json.dumps({"session_id": "s1", "prompt": "hi"}).encode()
+    for _ in range(2):  # second run goes through the cached interpreter path
+        proc = subprocess.run(["sh", str(HOOKS / "run.sh"), "efficiency_core.py"],
+                              input=payload, capture_output=True, env=environ, timeout=30)
+        assert proc.returncode == 0, proc.stderr
+        assert "token-efficiency" in context_of(json.loads(proc.stdout)).lower()
+    assert (home / "data" / "python-path").read_text().strip()
+
+
+# ------------------------------------------------------------------ stats
+
+def test_stats_summarizes_recent_tasks_and_session_waste(home):
+    now = __import__("time").time()
+    task = {"seconds": 80, "turns": 3, "tool_calls": 4, "input": 1000, "cache_read": 9000,
+            "cache_write": 0, "output": 500}
+    records = [
+        {"ts": now - 3600, "session": "a", "task": task, "waste": {"reread": 1}},
+        {"ts": now - 60, "session": "a", "task": task, "waste": {"reread": 2, "recheck": 1}},
+        {"ts": now - 60, "session": "b", "task": task, "waste": {}},
+        {"ts": now - 40 * 86400, "session": "old", "task": task, "waste": {"reread": 50}},
+        {"session": "legacy", "task": task, "waste": {}},
+    ]
+    metrics = home / "m.jsonl"
+    metrics.write_text("\n".join(json.dumps(r) for r in records) + "\nnot json\n")
+    out = subprocess.run([sys.executable, str(HOOKS / "stats.py"), "--file", str(metrics)],
+                         capture_output=True, text=True, encoding="utf-8").stdout
+    assert "3 tasks in 2 sessions" in out
+    assert "in 30.0k (90% cached)" in out
+    assert "2 re-reads · 1 re-checks (in 1 of 2 sessions)" in out
+    assert "1m20s" in out
+    assert "1 older records carry no timestamp" in out
+    everything = subprocess.run([sys.executable, str(HOOKS / "stats.py"), "--file", str(metrics),
+                                 "--days", "0"], capture_output=True, text=True,
+                                encoding="utf-8").stdout
+    assert "5 tasks in 4 sessions" in everything
+
+
+def test_stats_with_no_metrics(home):
+    out = subprocess.run([sys.executable, str(HOOKS / "stats.py"), "--file",
+                          str(home / "missing.jsonl")], capture_output=True, text=True).stdout
+    assert "no completed tasks" in out
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh")
+def test_launcher_passes_arguments(home):
+    proc = subprocess.run(["sh", str(HOOKS / "run.sh"), "stats.py", "3", "--file",
+                           str(home / "none.jsonl")],
+                          capture_output=True, text=True, timeout=30,
+                          env=dict(os.environ, CLAUDE_PLUGIN_DATA=str(home)))
+    assert "last 3 days" in proc.stdout

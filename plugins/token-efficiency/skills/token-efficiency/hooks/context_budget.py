@@ -191,7 +191,7 @@ def audit() -> dict:
 
     # Enabled plugins: dead when never invoked and idle for STALE_STARTUPS launches.
     for name, enabled in (settings.get("enabledPlugins") or {}).items():
-        if not enabled or name in keep:
+        if not enabled or name in keep or name.split("@")[0] in keep:
             continue
         stat = plugin_usage.get(name, {})
         calls = int(stat.get("usageCount", 0))
