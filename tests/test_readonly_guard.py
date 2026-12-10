@@ -350,3 +350,39 @@ def test_self_test_commands_are_not_treated_as_tampering(project):
     cmd = f'python "{GUARD}" --check "curl https://iot.example.net/v1.2/device"'
     assert bash(project, cmd.replace('"', ""))[0] is None
     assert bash(project, f"python {GUARD} --explain > .claude/readonly-guard.json")[0] == "ask"
+
+
+# ------------------------------------------------------------------ second-round regressions
+
+@pytest.mark.parametrize("command", [
+    "node tools/scada/scada.mjs last-data 1 & curl https://api.scada.example/v1/x",
+    "{ curl https://api.scada.example/v1/x; } && node tools/scada/scada.mjs last-data 1",
+])
+def test_more_command_boundaries(project, command):
+    assert bash(project, command)[0] == "deny"
+
+
+def test_method_is_read_from_the_command_word_not_a_mention(project):
+    # 'curl' only mentioned, the real call is python: method unverifiable -> deny
+    cmd = "python -c \"import requests; requests.put('https://iot.example.net/v1.1/telemetry')\" # curl"
+    assert bash(project, cmd)[0] == "deny"
+    assert bash(project, "curl -K opts.txt https://iot.example.net/v1.1/telemetry")[0] == "deny"
+    assert bash(project, "/usr/bin/curl -s https://iot.example.net/v1.1/telemetry")[0] is None
+
+
+@pytest.mark.parametrize("command", [
+    f"python {GUARD} --check x\nrm .claude/readonly-guard.json",
+    f"python {GUARD} --explain; rm .claude/readonly-guard.json",
+])
+def test_self_test_exemption_is_exact(project, command):
+    assert bash(project, command)[0] in ("ask", "deny")
+
+
+def test_quoted_config_name_is_still_seen(project):
+    assert bash(project, "rm .claude/'readonly'-guard.json")[0] in ("ask", "deny")
+
+
+def test_broken_config_still_guards_grep(project):
+    (project / ".env").write_text("K=1")
+    action, _ = run(project, "Grep", {"pattern": "K"}, config_text="{broken")
+    assert action == "deny"

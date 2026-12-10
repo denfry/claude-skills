@@ -25,6 +25,7 @@ import glob
 import os
 import posixpath
 import re
+import shlex
 import sys
 from pathlib import Path
 from urllib.parse import unquote
@@ -36,8 +37,10 @@ FILE_TOOLS = {"Read": "file_path", "Edit": "file_path", "Write": "file_path",
               "NotebookRead": "notebook_path"}
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 READ_ONLY_TOOLS = {"Read", "Grep", "Glob", "LS", "TodoWrite"}
-WALK_LIMIT = 5000          # directory entries a Grep-scope check may visit
-SKIP_DIRS = {".git", "node_modules", "target", ".venv", "venv", "__pycache__", "dist", "build"}
+WALK_LIMIT = 20000         # files a Grep-scope check may visit before it gives up and asks
+GLOB_LIMIT = 500
+SKIP_DIRS = {".git"}
+UNVERIFIABLE = "<unverifiable>"
 # Fallback when the config is unreadable: the usual secret files stay closed regardless.
 BUILTIN_SECRETS = [".env", ".env.*", "*.pem", "*.key", "id_rsa", "id_ed25519"]
 
@@ -50,7 +53,7 @@ DEFAULT_CODE_EXCLUDE = ["*.md", "*.txt", "*.rst", "readonly-guard.json"]
 TOKEN_SPLIT = re.compile(r"""[\s;|&<>()'"`=,]+""")
 # Command boundaries, including command substitution: a client in one segment must not
 # vouch for a direct call in another.
-SEPARATORS = re.compile(r"(?:&&|\|\||\$\(|[;|\n`()])")
+SEPARATORS = re.compile(r"(?:&&|\|\||\$\(|[;|&\n\r`()]|(?:^|(?<=\s))[{}](?=\s|;|$))")
 LEADING_ENV = r"^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:env\s+)?"
 
 
@@ -181,6 +184,17 @@ def _norm(path: str) -> str:
     return path.replace("\\", "/")
 
 
+def _shell_words(text: str) -> list:
+    """Words as the shell would see them (quotes and escapes resolved); a crude split if
+    the text does not parse, which only ever yields more candidates, never fewer."""
+    # Windows paths: a backslash that is not escaping a quote, space or $ is a separator.
+    text = re.sub(r"\\(?![\"'\s$`\\])", "/", text)
+    try:
+        return shlex.split(text, posix=True)
+    except ValueError:
+        return [t for t in TOKEN_SPLIT.split(text.replace("\\", "")) if t]
+
+
 def _segments(path: str) -> list:
     """Path segments after percent-decoding and dot-segment removal, so `%2e%2e` and
     `a/../b` cannot dodge a pattern."""
@@ -226,7 +240,10 @@ def file_protected(raw_path: str, rules: dict, project: Path):
     if any(ch in raw_path for ch in "*?["):
         # A shell glob: protected if anything it can expand to is.
         base = raw_path if Path(raw_path).is_absolute() else str(project / raw_path)
-        for hit_path in glob.glob(base, recursive=True)[:200]:
+        expanded = glob.glob(base, recursive=True)
+        if len(expanded) > GLOB_LIMIT:
+            return UNVERIFIABLE
+        for hit_path in expanded:
             found = file_protected(hit_path, rules, project)
             if found:
                 return found
@@ -253,6 +270,8 @@ def grep_reaches_protected(tool_input: dict, rules: dict, project: Path):
     """A Grep over a directory reads every file in it: refuse when that includes a
     protected one the Grep's own glob does not rule out."""
     pattern_glob = str(tool_input.get("glob") or "")
+    if "{" in pattern_glob:
+        pattern_glob = ""  # brace sets are not fnmatch: check every file instead
     if pattern_glob:
         for pattern, _ in rules["protect_files"]:
             name_pat = _norm(pattern).rsplit("/", 1)[-1]
@@ -275,7 +294,7 @@ def grep_reaches_protected(tool_input: dict, rules: dict, project: Path):
             if found:
                 return found
         if seen > WALK_LIMIT:
-            break
+            return UNVERIFIABLE
     return None
 
 
@@ -323,9 +342,14 @@ def detect_method(command: str):
     """HTTP method of a curl / wget / httpie / PowerShell call, or None when the command
     talks to the host some other way (a script, a language one-liner)."""
     c = command
-    if re.search(r"\bcurl(\.exe)?\b", c, re.I):
-        tokens = [t for t in re.split(r"\s+", c.replace('"', " ").replace("'", " ")) if t]
-        return _curl_method(tokens)
+    tool_word = re.match(LEADING_ENV + r"(?:\S*[/\\])?(curl|wget|https?|xh|Invoke-RestMethod|"
+                         r"Invoke-WebRequest|irm|iwr)(?:\.exe)?(?=\s|$)", c, re.I)
+    if not tool_word:
+        return None  # a script or one-liner: its method cannot be read off the command
+    if re.search(r"(?:^|\s)(?:-K|--config)(?:\s|=|$)", c):
+        return None  # options come from a file we do not see
+    if tool_word.group(1).lower() == "curl":
+        return _curl_method(_shell_words(c)[1:])
     m = re.search(r"-Method\s+['\"]?([A-Za-z]+)", c, re.I)
     if m:
         return m.group(1).upper()
@@ -374,14 +398,28 @@ def _code_tokens(code: str) -> list:
     return re.findall(r"[A-Za-z0-9_.~/{}:-]*[A-Za-z][A-Za-z0-9_.~/{}:-]*", code)
 
 
+def _is_self_test(command: str) -> bool:
+    """`python <this guard.py> --explain|--check ...` and nothing else: read-only, used by
+    the setup skill to prove a config. No shell metacharacters, no second command."""
+    if re.search(r"[\n\r;&|<>()`$#{}]", command):
+        return False
+    words = _shell_words(command)
+    return (len(words) >= 3
+            and re.fullmatch(r"(?:.*[/\\])?(?:python3?|py)(?:\.exe)?", words[0], re.I) is not None
+            and os.path.realpath(words[1]) == os.path.realpath(__file__)
+            and words[2] in ("--explain", "--check"))
+
+
 def _self_protection(tool: str, tool_input: dict, text: str, is_shell: bool):
     """Changing the guard itself, its config or the setting that enables it is the
     user's call: never silent, whatever the config says."""
     plugin_root = _norm(os.environ.get("CLAUDE_PLUGIN_ROOT") or
                         str(Path(__file__).resolve().parent.parent)).lower()
     data_dir = _norm(os.environ.get("CLAUDE_PLUGIN_DATA") or "").lower()
+    plugin_root = _norm(os.path.realpath(plugin_root)).lower()
     if tool in WRITE_TOOLS:
-        target = _norm(str(tool_input.get(FILE_TOOLS.get(tool, "file_path")) or "")).lower()
+        raw = str(tool_input.get(FILE_TOOLS.get(tool, "file_path")) or "")
+        target = _norm(os.path.realpath(raw) if raw else "").lower()
         name = target.rsplit("/", 1)[-1]
         if name == CONFIG_NAME or target.startswith(plugin_root) or \
                 (data_dir and target.startswith(data_dir)):
@@ -389,10 +427,7 @@ def _self_protection(tool: str, tool_input: dict, text: str, is_shell: bool):
         if re.fullmatch(r"settings(\.local)?\.json", name) and "/.claude" in target:
             return "this changes Claude Code settings, which can switch readonly-guard off"
     if is_shell:
-        low = _norm(text).lower()
-        if re.fullmatch(r"\s*(?:python3?|py)(?:\.exe)?\s+\S*guard\.py\s+--(?:explain|check)\b[^>|;&`$]*",
-                        low):
-            return None  # read-only self-test used by the setup skill
+        low = _norm(" ".join(_shell_words(text)) + " " + text).lower()
         if CONFIG_NAME in low or "readonly-guard" in low or plugin_root in low or \
                 (data_dir and data_dir in low):
             return "this command touches readonly-guard, its rules or its data"
@@ -413,6 +448,8 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
     is_shell = tool in SHELL_TOOLS
     command = str(tool_input.get("command") or "") if is_shell else ""
     text = command if is_shell else json.dumps(tool_input, ensure_ascii=False)
+    if is_shell and _is_self_test(command):
+        return None
     guarded = _self_protection(tool, tool_input, text, is_shell)
     if guarded:
         hit("ask", guarded)
@@ -429,14 +466,20 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
     elif tool in ("Grep", "Glob"):
         found = grep_reaches_protected(tool_input, rules, project) if rules["protect_files"] \
             else None
-        if found:
+        if found == UNVERIFIABLE:
+            hit("ask", "this search is too wide to check against the protected files")
+        elif found:
             hit("deny", f"this search would read files protected by {found!r}; narrow it "
                 "with a path or glob that leaves them out")
     elif is_shell:
-        unquoted = command.replace('"', "").replace("'", "")
-        candidates = [t for t in TOKEN_SPLIT.split(unquoted) if t and not t.startswith("-")]
+        unquoted = command.replace('"', "").replace("'", "").replace("\\\n", "")
+        candidates = [t for t in _shell_words(command) + TOKEN_SPLIT.split(unquoted)
+                      if t and not t.startswith("-")]
     for cand in candidates:
         pattern = file_protected(cand, rules, project) if cand else None
+        if pattern == UNVERIFIABLE:
+            hit("ask", f"{cand} expands to too many files to check against the protected ones")
+            break
         if pattern:
             hit("deny", f"{cand} is a protected file (matches {pattern!r}); its contents "
                 "must not be read, printed, copied or changed")
@@ -461,8 +504,10 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
                     if client_rest is not None:
                         break
             if client_rest is not None:
-                args = [t for t in TOKEN_SPLIT.split(client_rest) if t and not t.startswith("-")]
+                args = [t for t in _shell_words(client_rest) if t and not t.startswith("-")]
                 paths += args
+                for host in seg_hosts:
+                    paths += _host_paths(segment, host)
                 if args:
                     first_args.append(args[0])
                 continue
@@ -550,7 +595,9 @@ def hook() -> int:
         fallback = {"protect_files": [(p, project) for p in BUILTIN_SECRETS]}
         path_key = FILE_TOOLS.get(tool)
         target = str(tool_input.get(path_key) or "") if path_key else ""
-        if tool in READ_ONLY_TOOLS and not file_protected(target, fallback, project):
+        reach = grep_reaches_protected(tool_input, fallback, project) \
+            if tool in ("Grep", "Glob") else file_protected(target, fallback, project)
+        if tool in READ_ONLY_TOOLS and not reach:
             return 0
         if tool in WRITE_TOOLS and _norm(target).rsplit("/", 1)[-1] == CONFIG_NAME:
             print(json.dumps(_decision("ask", "this edits the readonly-guard config, which is "
