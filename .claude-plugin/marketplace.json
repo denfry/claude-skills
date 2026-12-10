@@ -91,7 +91,8 @@
       "name": "humanizer",
       "source": {
         "source": "github",
-        "repo": "blader/humanizer"
+        "repo": "blader/humanizer",
+        "sha": "a32f24407364c74c812b43c15926d638bee1e072"
       },
       "description": "By blader (MIT). Rewrites AI-sounding text so it reads like the writer without changing what it says: an editing pass over finished prose.",
       "author": {
@@ -104,8 +105,10 @@
     {
       "name": "humanizing-writing",
       "source": {
-        "source": "github",
-        "repo": "AshwinSathian/humanize-writing-skill"
+        "source": "git-subdir",
+        "url": "https://github.com/AshwinSathian/humanize-writing-skill.git",
+        "path": "skills/humanizing-writing",
+        "sha": "b28a65f95442dbe404460aeda9a65e98cc22cd54"
       },
       "description": "By Ashwin Sathian (MIT). Rules for writing prose that does not read as machine-written, from the first draft: claims, sentence shape, endings.",
       "author": {

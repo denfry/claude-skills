@@ -95,3 +95,13 @@ def test_user_config_key_matches_code():
     manifest = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     for key in manifest["userConfig"]:
         assert f"CLAUDE_PLUGIN_OPTION_{key.upper()}" in GHFLOW.read_text(encoding="utf-8")
+
+
+def test_only_local_message_files_are_read(tmp_path):
+    outside = tmp_path / "outside.md"
+    outside.write_text("Generated with Claude Code", encoding="utf-8")
+    work = tmp_path / "work"
+    work.mkdir()
+    assert hook(f"gh pr create --body-file {outside.as_posix()}", cwd=work) is None
+    assert hook("gh pr create --body-file //server/share/pr.md", cwd=work) is None
+    assert hook("gh api repos/o/r/issues -F body=@x.md", cwd=work) is None

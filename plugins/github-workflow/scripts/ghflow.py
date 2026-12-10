@@ -102,17 +102,36 @@ POSTING = re.compile(r"\b(git\s+(?:-c\s+\S+\s+)*commit|git\s+tag|gh\s+(pr|issue)
 
 
 def _files_in(command: str) -> list:
+    """Message files the command will post: gh --body-file/--notes-file and git commit
+    -F/--file. Nothing else (gh api -F is a field, not a file)."""
     try:
         words = shlex.split(command, posix=True)
     except ValueError:
         words = command.split()
+    is_commit = re.search(r"\bgit\b.*\b(commit|tag)\b", command) is not None
+    flags = {"--body-file", "--notes-file"} | ({"-F", "--file"} if is_commit else set())
     files = []
     for i, w in enumerate(words):
-        if w in ("-F", "--file", "--body-file", "--notes-file") and i + 1 < len(words):
+        if w in flags and i + 1 < len(words):
             files.append(words[i + 1])
-        elif w.startswith(("--body-file=", "--notes-file=", "--file=")):
+        elif "=" in w and w.split("=", 1)[0] in flags:
             files.append(w.split("=", 1)[1])
     return files
+
+
+def _local_file(name: str, base: Path):
+    """The file to read, or None: only regular files inside the working folder, never a
+    network path, device or pipe."""
+    if name.startswith(("\\\\", "//")) or name == "-":
+        return None
+    try:
+        path = (Path(name) if Path(name).is_absolute() else base / name).resolve()
+        root = base.resolve()
+    except (OSError, RuntimeError):
+        return None
+    if str(path).startswith(("\\\\", "//")) or (path != root and root not in path.parents):
+        return None
+    return path if path.is_file() else None
 
 
 def hook() -> int:
@@ -130,9 +149,9 @@ def hook() -> int:
     text = command
     base = Path(event.get("cwd") or os.getcwd())
     for name in _files_in(command):
-        if name == "-":
+        path = _local_file(name, base)
+        if path is None:
             continue
-        path = Path(name) if Path(name).is_absolute() else base / name
         try:
             text += "\n" + path.read_text(encoding="utf-8", errors="replace")[:200_000]
         except OSError:
