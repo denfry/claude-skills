@@ -1,0 +1,21 @@
+{
+  "name": "docx-preflight",
+  "displayName": "DOCX Preflight",
+  "version": "1.0.0",
+  "description": "Check a Word document before it goes out: tracked changes, comments, hidden, white and tiny text, invisible characters, Cyrillic-Latin homoglyphs, names and generator traces in the properties, broken cross-references, placeholders, macros, and an optional ГОСТ 7.32 formatting profile. Read-only, no dependencies.",
+  "author": {
+    "name": "denfry",
+    "url": "https://github.com/denfry"
+  },
+  "homepage": "https://github.com/denfry/claude-skills/tree/main/plugins/docx-preflight",
+  "repository": "https://github.com/denfry/claude-skills",
+  "license": "MIT",
+  "keywords": [
+    "docx",
+    "word",
+    "document",
+    "metadata",
+    "gost",
+    "preflight"
+  ]
+}
