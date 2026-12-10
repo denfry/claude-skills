@@ -95,8 +95,8 @@ paths over 260 characters fail even when the registry allows long paths.
 - Use `anyhow` in the application and `thiserror` in library crates. Show the user the
   message and the context chain. Never show a raw `Debug` dump.
 - Use `log` with `env_logger` (default filter `warn`, override with `RUST_LOG`) and
-  **tee the output to a file**. A windows-subsystem release has no stderr, so logs that
-  go only there are lost:
+  copy the output to a file as well. A windows-subsystem release has no stderr, so logs
+  that go only there are lost:
 
   ```rust
   env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"))
@@ -131,8 +131,9 @@ paths over 260 characters fail even when the registry allows long paths.
 
 - Blocking work (disk, network, decoding) runs on named threads
   (`std::thread::Builder::new().name(..)`) or a small pool. Never run it on the UI thread.
-- To send the UI a "latest state", use a single-slot channel (a `Mutex<Option<T>>` plus
-  a wake), not an unbounded queue. The UI wants the newest snapshot, not a backlog.
+- To send the UI the latest state, use a single-slot channel: a `Mutex<Option<T>>` and
+  a wake-up. The UI only ever draws the newest snapshot, and an unbounded queue makes it
+  work through stale ones first.
 - File watching: debounce (`notify-debouncer-full`, about 200 ms) and rescan when the
   watcher reports an overflow. Events get dropped under load.
 - In debug builds, log a warning when one UI frame or handler takes more than 100 ms. It

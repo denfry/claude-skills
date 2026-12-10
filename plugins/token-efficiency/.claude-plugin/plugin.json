@@ -2,7 +2,7 @@
   "name": "token-efficiency",
   "displayName": "Token Efficiency",
   "version": "0.5.0",
-  "description": "Keeps every Claude response lean without losing accuracy: a skill with standing token-efficiency habits, plus hooks that re-assert them each turn, flag concrete tool-use waste, and show a per-task usage report.",
+  "description": "Shorter answers and less context churn without losing accuracy. A skill with the habits, hooks that restate them each turn and flag wasted tool calls, and a usage report after each task.",
   "author": {
     "name": "denfry",
     "url": "https://github.com/denfry"

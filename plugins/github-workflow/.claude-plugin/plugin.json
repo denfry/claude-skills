@@ -2,7 +2,7 @@
   "name": "github-workflow",
   "displayName": "GitHub Workflow",
   "version": "1.0.0",
-  "description": "Issues and pull requests with the gh CLI, written like a person wrote them: skills to open issues, prepare PRs and work through review feedback, a helper for unresolved review threads, PR status and failed CI logs, a linter for stock AI phrasing, and a hook that blocks AI attribution in commits, PRs, issues and releases.",
+  "description": "Issues, pull requests and review feedback with the gh CLI. Skills for each, a helper for PR status, unresolved review threads and failed CI logs, a linter for stock AI phrasing, and a hook that refuses AI attribution in commits, PRs, issues and releases.",
   "author": {
     "name": "denfry",
     "url": "https://github.com/denfry"

@@ -11,13 +11,13 @@ Start with the audit. It reads the project as text and changes nothing:
 python "${CLAUDE_PLUGIN_ROOT}/scripts/audit.py" <project-root> [--json] [--strict]
 ```
 
-Every finding names the file and line and what it looked for. WARN means a user will
-hit it (lost logs, an exe that will not start on a clean PC, an unreproducible
-release). INFO is a judgement call, so check the code before changing anything: a
-helper exe with no console in every build is deliberate, not a bug. Workspaces are
-handled: each binary member is checked.
+Each finding names the file, the line and what the script looked for. WARN means a
+user will run into it: lost logs, an exe that will not start on a clean PC, a release
+nobody can rebuild. INFO is a judgement call, so read the code before changing
+anything; a helper exe that never shows a console, even in debug builds, is usually
+deliberate. In a workspace, every binary member is checked.
 
-Then use the references for the fix. Read only the one you need:
+The references explain the fixes. Read only the one you need:
 
 - `references/conventions.md` covers Cargo profiles, the subsystem attribute, the static
   CRT, build.rs resources, manifests, logging, panics, errors, single instance, per-user
@@ -33,8 +33,8 @@ Rules that hold everywhere:
   find.
 - Keep Windows-only code behind `cfg(windows)` so `cargo check` and the tests still run
   on Linux CI.
-- An installer or updater change is a release risk. Test the upgrade from the previous
-  release, not only a clean install.
+- An installer or updater change can break existing users. Test an upgrade from the
+  previous release as well as a clean install.
 - Run `cargo build --release --locked` and `cargo clippy --all-targets -- -D warnings`
-  before you call something done. If the project has a release workflow, a dry run
-  of its packaging step counts too.
+  before you call something done, and dry-run the packaging step if the project has a
+  release workflow.

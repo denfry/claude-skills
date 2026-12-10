@@ -1,39 +1,41 @@
 # Changelog
 
-## Plugins added - 2026-12-10
+## New plugins - 2026-12-10
 
-Each new plugin starts at 1.0.0 and has its own version in its `plugin.json`.
+Each new plugin starts at 1.0.0 and carries its own version in its `plugin.json`.
 
-- **readonly-guard**: a PreToolUse hook that keeps Claude read-only against named
-  systems. Allowed clients, HTTP methods and paths; protected files; self-protection;
-  fails closed on a broken config or a missing Python. Hardened over five rounds of
-  bypass reports (command splitting, quoting, curl option parsing, URL normalization,
-  environment tricks, glob reach).
-- **triage-report**: crash signatures for Python, Rust, JVM, .NET, JS, Go and native
-  Windows crashes; a `.triage/known.json` registry with fixed-in verdicts that catch
-  regressions; safe unpacking of report archives; skills `triage-report`, `fix-report`
-  and `merge-batch`.
-- **rust-desktop-windows**: `audit.py` checks a crate or workspace against a Windows
-  release checklist, with references for conventions, release CI and pitfalls.
-- **docx-preflight**: `preflight.py` finds what a Word file carries but does not show,
-  plus an optional ГОСТ 7.32 profile. DTDs are refused at the parser.
-- **github-workflow**: skills for issues, pull requests and review feedback;
-  `ghflow.py` for PR status, unresolved threads, failed CI logs and text linting; a
-  hook that blocks AI attribution in commits, PRs, issues and releases.
-- Marketplace entries for codebase-index, build-polished-websites and agent-sync
-  (their own repositories), and for humanizer and humanizing-writing (third-party,
-  pinned to a reviewed commit).
-- README recommends Anthropic's `security-guidance` plugin alongside.
+### Added
+- `readonly-guard`: a PreToolUse hook that keeps Claude read-only against systems
+  named in `.claude/readonly-guard.json`. It allows listed clients, HTTP methods and
+  paths, keeps secrets files unread and asks before anyone edits its own config. A
+  broken config or a missing Python fails closed. Five rounds of bypass reports from
+  the security-guidance review closed holes in command splitting, quoting, curl option
+  parsing, URL normalization, environment variables and glob reach.
+- `triage-report`: crash signatures for Python, Rust, JVM, .NET, JavaScript, Go and
+  native Windows crashes, a `.triage/known.json` registry whose fixed-in versions catch
+  regressions, and safe unpacking of report archives. Skills `triage-report`,
+  `fix-report` and `merge-batch`.
+- `rust-desktop-windows`: `audit.py` checks a crate or workspace against a Windows
+  release checklist. References cover conventions, release CI and known pitfalls.
+- `docx-preflight`: `preflight.py` reports what a Word file carries but does not show,
+  with an optional ГОСТ 7.32 profile. DTDs are refused at the parser.
+- `github-workflow`: skills for issues, pull requests and review feedback; `ghflow.py`
+  for PR status, unresolved threads, failed CI logs and text linting; a hook that
+  refuses AI attribution in commits, PRs, issues and releases.
+- Marketplace entries for codebase-index, build-polished-websites and agent-sync from
+  their own repositories, and for the third-party humanizer and humanizing-writing,
+  each pinned to a fixed commit.
+- The README recommends Anthropic's `security-guidance` plugin.
 
 ## [0.5.0] - 2026-12-10
 
-Packaged as a Claude Code plugin, plus fixes for hooks that had been silently doing
-nothing.
+token-efficiency becomes a Claude Code plugin, and several hooks that had silently
+done nothing now work.
 
 ### Added
 - Plugin marketplace: `/plugin marketplace add denfry/claude-skills`, then
-  `/plugin install token-efficiency@denfry-skills`. Hooks are wired by the plugin; no
-  manual copying or `settings.json` edits.
+  `/plugin install token-efficiency@denfry-skills`. The plugin wires the hooks, so
+  nothing is copied by hand and `settings.json` stays untouched.
 - `/token-efficiency:stats [days]`: tokens, cache hit rate, per-task medians and
   flagged waste from the recorded metrics. Hidden from the model's skill listing, so it
   adds nothing to the context baseline.
@@ -53,7 +55,7 @@ nothing.
   `file.numLines`, so the check never fired.
 - `NotebookEdit` reports `notebook_path`; edits to notebooks were not seen.
 - The Stop hook's waste notice used `additionalContext`, which makes Claude keep
-  working for an extra full-context turn. It now rides along with the next prompt.
+  working for an extra full-context turn. It is now attached to the next prompt.
 - After `/compact` or `/clear`, re-reading a file is legitimate again and no longer
   flagged.
 - The eval harness only worked on the author's machine (hard-coded paths) and never

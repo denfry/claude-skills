@@ -22,62 +22,74 @@
 }
 ```
 
-## What is checked, per tool call
+## What is checked on each tool call
 
-- **deny_tools**: the tool name against each glob (`mcp__server__tool`, `Bash`, …).
-- **protect_files**: the path of Read/Edit/Write/MultiEdit/NotebookEdit/Grep, and every
-  argument of a Bash/PowerShell command. A glob without `/` matches the file name
-  anywhere (`.env`); one with `/` is relative to the project (`tools/*/.env`) or absolute.
-  `.env.example` does not match `.env`.
-- **deny_patterns**: the regex (case-insensitive) against the Bash/PowerShell command, or
-  against the JSON of any other tool's input. `tools` limits which tools it applies to.
-- **systems**, for each one:
-  - a call mentions the system if its text contains one of `hosts`; it goes through the
-    system if a Bash/PowerShell command contains one of `clients`;
-  - `direct: deny` refuses any mention that does not go through a client — curl, a
-    browser MCP tool, WebFetch alike;
-  - a shell command is checked segment by segment (`;`, `&&`, `||`, pipes, `$( )`,
-    backticks): a client only vouches for its own segment, and only when the segment
-    starts with it (leading `VAR=value` allowed);
-  - paths are taken from every mention of the host, with or without a scheme, and from
-    the arguments after a client (flags skipped). They are percent-decoded and `..`
-    removed before matching;
-  - `deny_paths` match a trailing run of segments, and `*` spans segments: the pattern
-    `parameters/write-*` refuses `/v1/parameters/write-data/7`. Matching is deliberately
-    wide, since a miss here is the costly direction;
-  - `allow_paths` match a trailing run of segments too, but `*` stays inside one segment
-    and only `**` spans several: `device/*` allows `device/7` but not
-    `device/7/attributes/shared`. For a client, the first argument is checked;
-  - `allow_methods` reads the method off curl (`-X`, `-d`, `--json`, `-T`, `-I`), wget,
-    HTTPie/xh and `Invoke-RestMethod`/`Invoke-WebRequest`, including clustered short
-    flags (`-sXPOST`). WebFetch is always GET. A shell command that reaches the host in
-    a way whose method cannot be read off (a Python one-liner, a script) is refused.
-    Many vendor APIs read with POST: for those, use paths, not methods;
-  - `scan_code` checks the new text of Edit/Write/MultiEdit/NotebookEdit for tokens that
-    match `deny_paths`, except in files matching `scan_code_exclude`.
+- `deny_tools`: the tool name against each glob (`mcp__server__tool`, `Bash` and so on).
+- `protect_files`: the path given to Read, Edit, Write, MultiEdit, NotebookEdit and
+  Grep, and every argument of a Bash or PowerShell command, with quotes removed and
+  wildcards expanded. A glob without `/` matches the file name anywhere (`.env`). A glob
+  with `/` is relative to the project (`tools/*/.env`) or absolute. `.env.example` does
+  not match `.env`.
+- `deny_patterns`: the regex, case-insensitive, against the shell command or against
+  the JSON of any other tool's input. `tools` limits which tools it applies to.
+- `systems`, each of them:
+  - A call mentions the system when its text contains one of `hosts`. It goes through
+    the system's client when a shell command segment starts with one of `clients`.
+    Leading `VAR=value` assignments and `env` are allowed before the client.
+  - `direct: deny` refuses any mention that does not go through a client, whether it is
+    curl, a browser MCP tool or WebFetch.
+  - A shell command is split into segments on `;`, `&`, `&&`, `||`, pipes, newlines,
+    `$( )`, backticks, parentheses and `{ }` groups. The split is done twice, once
+    respecting quotes and once ignoring them, and a refusal from either reading wins. A
+    client vouches only for its own segment.
+  - Paths come from every mention of a host, with or without a scheme, and from the
+    arguments after a client (flags skipped). They are percent-decoded, and `.` and
+    `..` segments are resolved before matching.
+  - `deny_paths` match a trailing run of segments, and `*` spans segments, so
+    `parameters/write-*` refuses `/v1/parameters/write-data/7`. A wide match is the
+    safe direction to err in.
+  - `allow_paths` also match a trailing run of segments, but `*` stays inside one
+    segment and only `**` spans several: `device/*` allows `device/7` and refuses
+    `device/7/attributes/shared`. For a client, its first argument is checked.
+  - `allow_methods` reads the method from curl (`-X`, `-d`, `--json`, `-T`, `-I`,
+    clustered flags like `-sXPOST`), wget, HTTPie and xh, and `Invoke-RestMethod` or
+    `Invoke-WebRequest`. WebFetch is always GET. The method counts as unknown, and the
+    call is refused, when the command is not one of those tools (a Python one-liner, a
+    script), when curl reads options from a file (`-K`, `--config`), or when the same
+    command changes the environment (`export`, `set`, `source`, `$env:`, `HOME`,
+    `CURL_HOME` and similar). Many vendor APIs read with POST; for those, restrict
+    paths instead of methods.
+  - `scan_code` checks the new text written by Edit, Write, MultiEdit and NotebookEdit
+    for anything that matches `deny_paths`, except in files matching
+    `scan_code_exclude`.
 - A refusal from any rule wins over an `ask` from another.
 
 ## The guard protects itself
 
-Whatever the config says, these need the user's approval (`ask`): editing any
-`readonly-guard.json`, the plugin's own files or its data directory, Claude Code
-`settings.json`/`settings.local.json` (they can disable the plugin), and shell commands
-that mention any of them. `guard.py --explain` and `--check` are exempt: they only read.
+Whatever the config says, these need the user's approval: editing any
+`readonly-guard.json`, the plugin's own files or its data directory, and Claude Code's
+`settings.json` or `settings.local.json`, which can disable the plugin. Shell commands
+that mention any of them also ask, and write targets are compared both as given and
+after resolving symlinks. One exception: `python <guard.py> --explain` or `--check`,
+run with a bare interpreter name and no shell operators, only reads, so it runs
+without asking.
 
 ## Failure behaviour
 
-- Broken config: reads keep working, editing the config asks, the usual secret files
-  (`.env`, `.env.*`, `*.pem`, `*.key`, SSH keys) stay closed, everything else is refused
-  until the JSON is fixed.
-- No working Python: `guard.sh` tries `python3`, `python` and `py`, accepts an answer
-  only from one that exits cleanly, and refuses the call if none does while a config is
-  in force. There is no cached interpreter path to tamper with.
-- Grep over a directory is refused when it would read a protected file the Grep's own
-  `glob` does not exclude (the walk stops after 5000 entries and skips `.git`,
-  `node_modules`, `target`, virtualenvs and build output).
+- With a broken config, Read, Grep, Glob and LS keep working, except on the usual
+  secret files (`.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`). Editing the
+  config asks. Everything else is refused until the JSON parses.
+- `guard.sh` tries `python3`, `python` and `py` and accepts an answer only from one that
+  exits cleanly. If none does while a config exists, every call is refused. No
+  interpreter path is cached, so there is nothing to tamper with.
+- A Grep over a directory is refused when it would read a protected file that its own
+  `glob` does not exclude. The check walks up to 20,000 files and skips only `.git`.
+  A search too wide to check, or a wildcard that expands to more than 500 files, asks
+  instead of passing silently. A brace glob such as `*.{js,env}` is not trusted as a
+  filter.
 
 ## Where configs are read from
 
-`$CLAUDE_PROJECT_DIR/.claude/readonly-guard.json`, then `~/.claude/readonly-guard.json`;
-all rules from both apply. Unknown keys are an error, so a typo cannot silently disable
-a rule.
+`$CLAUDE_PROJECT_DIR/.claude/readonly-guard.json` first, then
+`~/.claude/readonly-guard.json`. Rules from both apply. An unknown key is an error, so
+a typo cannot quietly switch a rule off.

@@ -9,32 +9,32 @@
     {
       "name": "token-efficiency",
       "source": "./plugins/token-efficiency",
-      "description": "Keeps every Claude response lean without losing accuracy: a skill with standing token-efficiency habits, plus hooks that re-assert them each turn, flag concrete tool-use waste, and show a per-task usage report."
+      "description": "Shorter answers and less context churn without losing accuracy. A skill with the habits, hooks that restate them each turn and flag wasted tool calls, and a usage report after each task."
     },
     {
       "name": "readonly-guard",
       "source": "./plugins/readonly-guard",
-      "description": "Keeps Claude read-only against the systems you name: blocks writes, forbidden API endpoints, forbidden MCP tools and secret files before the call runs, in every permission mode. Rules live in .claude/readonly-guard.json."
+      "description": "Keeps Claude read-only against the systems you name. Writes, forbidden API endpoints, forbidden MCP tools and secret files are refused before the call runs, in every permission mode. Rules live in .claude/readonly-guard.json."
     },
     {
       "name": "triage-report",
       "source": "./plugins/triage-report",
-      "description": "From a crash log, stack trace or user bug report to a fix with a test: stable crash signatures for Python, Rust, JVM, .NET, JS, Go and native Windows crashes, a registry of known issues with fixed-in verdicts, and skills for triage, reproduce-first fixing and merging parallel fix branches."
+      "description": "Crash reports to fixes. Stable crash signatures for Python, Rust, JVM, .NET, JS, Go and native Windows crashes, a known-issues registry that spots regressions, and skills for triage, test-first fixing and merging parallel fix branches."
     },
     {
       "name": "rust-desktop-windows",
       "source": "./plugins/rust-desktop-windows",
-      "description": "Ship Rust desktop apps on Windows: an audit script that checks a project (release profile, static CRT, subsystem, resources and manifest, panic hook and log file, CI, signing, ARM64), plus conventions, release CI and a pitfalls table from real apps."
+      "description": "For Rust desktop apps on Windows: an audit script that checks the release profile, static CRT, subsystem, icon and manifest, panic hook, log file, CI, signing and ARM64 build, with references for each fix."
     },
     {
       "name": "docx-preflight",
       "source": "./plugins/docx-preflight",
-      "description": "Check a Word document before it goes out: tracked changes, comments, hidden, white and tiny text, invisible characters, Cyrillic-Latin homoglyphs, names and generator traces in the properties, broken cross-references, placeholders, macros, and an optional ГОСТ 7.32 formatting profile. Read-only, no dependencies."
+      "description": "Checks a Word document before it goes out: tracked changes, comments, hidden or white text, invisible characters, Cyrillic-Latin homoglyphs, names in the properties, broken cross-references, placeholders, macros, and optionally ГОСТ 7.32 formatting. Read-only, no dependencies."
     },
     {
       "name": "github-workflow",
       "source": "./plugins/github-workflow",
-      "description": "Issues and pull requests with the gh CLI, written like a person wrote them: skills to open issues, prepare PRs and work through review feedback, a helper for unresolved review threads, PR status and failed CI logs, a linter for stock AI phrasing, and a hook that blocks AI attribution in commits, PRs, issues and releases."
+      "description": "Issues, pull requests and review feedback with the gh CLI. Skills for each, a helper for PR status, unresolved review threads and failed CI logs, a linter for stock AI phrasing, and a hook that refuses AI attribution in commits, PRs, issues and releases."
     },
     {
       "name": "codebase-index",
@@ -42,7 +42,7 @@
         "source": "github",
         "repo": "denfry/codebase-index"
       },
-      "description": "A precise local map of your codebase: find implementations, trace behaviour and predict change impact with file:line evidence. Needs the CLI: pip install codebase-index",
+      "description": "A local map of your codebase: find implementations, trace behaviour and predict change impact with file:line evidence. Needs the CLI: pip install codebase-index",
       "homepage": "https://github.com/denfry/codebase-index",
       "license": "MIT",
       "keywords": [
@@ -77,7 +77,7 @@
         "url": "https://github.com/denfry/agent-sync.git",
         "path": "skills/agent-sync"
       },
-      "description": "Coordinate several Claude Code sessions in one repository: presence, task claims, file locks and messages, so parallel agents stop clobbering each other. Needs the CLI: pip install claude-agent-sync",
+      "description": "Several Claude Code sessions in one repository: presence, task claims, file locks and messages, so parallel agents do not overwrite each other's work. Needs the CLI: pip install claude-agent-sync",
       "version": "0.4.0",
       "homepage": "https://github.com/denfry/agent-sync",
       "license": "MIT",
@@ -94,7 +94,7 @@
         "repo": "blader/humanizer",
         "sha": "a32f24407364c74c812b43c15926d638bee1e072"
       },
-      "description": "By blader (MIT). Rewrites AI-sounding text so it reads like the writer without changing what it says: an editing pass over finished prose.",
+      "description": "By blader (MIT). An editing pass that rewrites AI-sounding prose and keeps what it says.",
       "author": {
         "name": "blader",
         "url": "https://github.com/blader"
