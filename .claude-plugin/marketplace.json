@@ -22,6 +22,11 @@
       "description": "From a crash log, stack trace or user bug report to a fix with a test: stable crash signatures for Python, Rust, JVM, .NET, JS, Go and native Windows crashes, a registry of known issues with fixed-in verdicts, and skills for triage, reproduce-first fixing and merging parallel fix branches."
     },
     {
+      "name": "rust-desktop-windows",
+      "source": "./plugins/rust-desktop-windows",
+      "description": "Ship Rust desktop apps on Windows: an audit script that checks a project (release profile, static CRT, subsystem, resources and manifest, panic hook and log file, CI, signing, ARM64), plus conventions, release CI and a pitfalls table from real apps."
+    },
+    {
       "name": "codebase-index",
       "source": {
         "source": "github",
