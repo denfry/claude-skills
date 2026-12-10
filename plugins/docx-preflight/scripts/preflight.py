@@ -22,6 +22,7 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from xml.parsers import expat
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 NS = {"w": W,
@@ -53,6 +54,36 @@ GENERATORS = re.compile(r"python-docx|docx4j|openpyxl|pandoc|Aspose|PHPWord|docx
                         r"LibreOffice.*Writer/[\d.]+.*convert|officegen|Google Docs", re.I)
 
 
+CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
+def clean(text):
+    """Printable form of document text: control and bidi characters become visible
+    codes, so a document cannot drive the terminal or reorder the report."""
+    if text is None:
+        return None
+    return CONTROL.sub(lambda m: f"<U+{ord(m.group()):04X}>", str(text))
+
+
+def _refuse(*_args):
+    raise ValueError("the XML declares a DTD or entities: refusing to parse it")
+
+
+def safe_xml(data: bytes):
+    """Parse with expat first, failing on any DOCTYPE or entity declaration, whatever
+    the encoding; only then build the tree."""
+    probe = expat.ParserCreate()
+    probe.StartDoctypeDeclHandler = _refuse
+    probe.EntityDeclHandler = _refuse
+    probe.UnparsedEntityDeclHandler = _refuse
+    probe.ExternalEntityRefHandler = _refuse
+    try:
+        probe.Parse(data, True)
+    except expat.ExpatError as exc:
+        raise ET.ParseError(str(exc)) from None
+    return ET.fromstring(data)
+
+
 def q(tag: str) -> str:
     prefix, name = tag.split(":")
     return f"{{{NS[prefix]}}}{name}"
@@ -68,7 +99,7 @@ class Report:
                                              "count": 0, "examples": []})
         f["count"] += 1
         if len(f["examples"]) < SHOW and (where or sample):
-            f["examples"].append({"where": where, "text": sample})
+            f["examples"].append({"where": clean(where), "text": clean(sample)})
 
     def as_list(self):
         order = {"error": 0, "warn": 1, "info": 2}
@@ -84,10 +115,7 @@ def load_parts(path: Path) -> dict:
             total += info.file_size
             if info.file_size > MAX_PART or total > MAX_TOTAL:
                 raise ValueError("an XML part is too large to check safely")
-            data = zf.read(info)
-            if b"<!DOCTYPE" in data[:4096] or b"<!ENTITY" in data:
-                raise ValueError(f"{info.filename} declares a DTD: refusing to parse it")
-            parts[info.filename] = data
+            parts[info.filename] = zf.read(info)
     if "word/document.xml" not in parts:
         raise ValueError("not a Word document (no word/document.xml)")
     return parts
@@ -129,7 +157,7 @@ def style_map(parts) -> dict:
     out = {}
     if not data:
         return out
-    root = ET.fromstring(data)
+    root = safe_xml(data)
     dd = root.find("w:docDefaults/w:rPrDefault/w:rPr", NS)
     if dd is not None:
         out["__default__"] = dd
@@ -143,7 +171,7 @@ def style_map(parts) -> dict:
 
 
 def check_text_part(rep: Report, name: str, data: bytes, styles: dict) -> None:
-    root = ET.fromstring(data)
+    root = safe_xml(data)
     label = name.split("/")[-1].replace(".xml", "")
     hidden_styles = {sid for sid, st in styles.items() if not sid.startswith("__")
                      and _on(st.find("w:rPr", NS), "w:vanish")}
@@ -222,7 +250,7 @@ def check_comments(rep: Report, parts: dict) -> None:
     data = parts.get("word/comments.xml")
     if not data:
         return
-    for c in ET.fromstring(data).findall("w:comment", NS):
+    for c in safe_xml(data).findall("w:comment", NS):
         rep.add("comments", "error", "comments are still in the file (Review → Delete all "
                 "comments): the reader sees them and their authors",
                 f"by {c.get(q('w:author')) or '?'}", _text(c)[:80])
@@ -233,7 +261,7 @@ def check_properties(rep: Report, parts: dict) -> None:
     app = parts.get("docProps/app.xml")
     fields = {}
     if core:
-        root = ET.fromstring(core)
+        root = safe_xml(core)
         for key, tag in (("author", "dc:creator"), ("last saved by", "cp:lastModifiedBy"),
                          ("title", "dc:title"), ("subject", "dc:subject"),
                          ("description", "dc:description"), ("keywords", "cp:keywords")):
@@ -241,7 +269,7 @@ def check_properties(rep: Report, parts: dict) -> None:
             if el is not None and (el.text or "").strip():
                 fields[key] = el.text.strip()
     if app:
-        root = ET.fromstring(app)
+        root = safe_xml(app)
         for key, tag in (("company", "ep:Company"), ("manager", "ep:Manager"),
                          ("template", "ep:Template"), ("application", "ep:Application"),
                          ("editing minutes", "ep:TotalTime")):
@@ -270,10 +298,12 @@ def check_properties(rep: Report, parts: dict) -> None:
         if name.startswith("customXml/") and name.endswith("item1.xml") and b"Sensitivity" in parts[name]:
             rep.add("metadata", "info", "a sensitivity label is attached", name)
     if "word/people.xml" in parts:
-        authors = re.findall(rb'w15:author="([^"]+)"', parts["word/people.xml"])
+        authors = [el.get("{http://schemas.microsoft.com/office/word/2012/wordml}author")
+                   for el in safe_xml(parts["word/people.xml"]).iter()]
+        authors = [a for a in authors if a]
         if authors:
             rep.add("metadata", "info", "people who commented or edited are listed in "
-                    "word/people.xml", ", ".join(a.decode("utf-8", "replace") for a in authors[:5]))
+                    "word/people.xml", ", ".join(authors[:5]))
 
 
 # ----------------------------------------------------------------- ГОСТ 7.32 profile
@@ -282,7 +312,7 @@ MM = 1440 / 25.4  # twips per mm
 
 
 def check_gost(rep: Report, parts: dict, styles: dict) -> None:
-    root = ET.fromstring(parts["word/document.xml"])
+    root = safe_xml(parts["word/document.xml"])
     sects = list(root.iter(q("w:sectPr")))
     for n, sp in enumerate(sects, 1):
         where = f"section {n}"
@@ -368,7 +398,7 @@ def check_file(path: Path, profile) -> Report:
     try:
         parts = load_parts(path)
     except (zipfile.BadZipFile, ValueError, OSError) as exc:
-        rep.add("unreadable", "error", f"cannot read the file: {exc}")
+        rep.add("unreadable", "error", clean(f"cannot read the file: {exc}"))
         return rep
     except ET.ParseError as exc:
         rep.add("unreadable", "error", f"broken XML: {exc}")
@@ -385,8 +415,8 @@ def check_file(path: Path, profile) -> Report:
                     "saved without them")
         if profile == "gost-7.32":
             check_gost(rep, parts, styles)
-    except ET.ParseError as exc:
-        rep.add("unreadable", "error", f"broken XML: {exc}")
+    except (ET.ParseError, ValueError) as exc:
+        rep.add("unreadable", "error", clean(f"cannot read the file: {exc}"))
     return rep
 
 

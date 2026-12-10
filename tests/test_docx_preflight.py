@@ -114,3 +114,25 @@ def test_dtd_and_garbage_are_refused(tmp_path):
     junk = tmp_path / "junk.docx"
     junk.write_bytes(b"not a zip")
     assert "unreadable" in check(junk)[1]
+
+
+def test_utf16_dtd_and_control_characters(tmp_path):
+    doc = tmp_path / "u16.docx"
+    xml = '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>'
+    with zipfile.ZipFile(doc, "w") as zf:
+        zf.writestr("word/document.xml", xml.encode("utf-16"))
+    assert "unreadable" in check(doc)[1]
+    body = p("ok") + '<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>x\x1b[2Jy</w:t></w:r></w:p>'
+    doc = make_docx(tmp_path / "esc.docx", body.replace("\\x1b", "&#x1b;"))
+    proc = subprocess.run([sys.executable, str(PREFLIGHT), str(doc)], capture_output=True,
+                          text=True, encoding="utf-8")
+    assert "\x1b" not in proc.stdout
+
+
+def test_clean_makes_control_and_bidi_characters_visible():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("preflight", PREFLIGHT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.clean("a\x1b[2Jb\u202ec") == "a<U+001B>[2Jb<U+202E>c"
+    assert mod.clean("обычный текст\tс табом") == "обычный текст\tс табом"
