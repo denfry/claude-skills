@@ -1,0 +1,21 @@
+{
+  "name": "rust-desktop-windows",
+  "displayName": "Rust Desktop for Windows",
+  "version": "1.0.0",
+  "description": "For Rust desktop apps on Windows: an audit script that checks the release profile, static CRT, subsystem, icon and manifest, panic hook, log file, CI, signing and ARM64 build, with references for each fix.",
+  "author": {
+    "name": "denfry",
+    "url": "https://github.com/denfry"
+  },
+  "homepage": "https://github.com/denfry/claude-skills/tree/main/plugins/rust-desktop-windows",
+  "repository": "https://github.com/denfry/claude-skills",
+  "license": "MIT",
+  "keywords": [
+    "rust",
+    "windows",
+    "desktop",
+    "release",
+    "ci",
+    "msvc"
+  ]
+}

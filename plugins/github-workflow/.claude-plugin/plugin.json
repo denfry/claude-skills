@@ -1,0 +1,29 @@
+{
+  "name": "github-workflow",
+  "displayName": "GitHub Workflow",
+  "version": "1.0.0",
+  "description": "Issues, pull requests and review feedback with the gh CLI. Skills for each, a helper for PR status, unresolved review threads and failed CI logs, a linter for stock AI phrasing, and a hook that refuses AI attribution in commits, PRs, issues and releases.",
+  "author": {
+    "name": "denfry",
+    "url": "https://github.com/denfry"
+  },
+  "homepage": "https://github.com/denfry/claude-skills/tree/main/plugins/github-workflow",
+  "repository": "https://github.com/denfry/claude-skills",
+  "license": "MIT",
+  "keywords": [
+    "github",
+    "gh",
+    "pull-request",
+    "issues",
+    "code-review",
+    "ci"
+  ],
+  "userConfig": {
+    "block_ai_attribution": {
+      "type": "boolean",
+      "title": "Block AI attribution",
+      "description": "Refuse git commits, tags, PRs, issues, comments and releases whose text names an AI as author (Co-Authored-By: Claude, 'Generated with ...', the robot emoji).",
+      "default": true
+    }
+  }
+}

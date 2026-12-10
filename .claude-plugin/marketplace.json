@@ -1,0 +1,122 @@
+{
+  "name": "denfry-skills",
+  "description": "Claude Code plugins by denfry: token efficiency, read-only guardrails for production systems, triage, desktop Rust, document preflight, and more",
+  "owner": {
+    "name": "denfry",
+    "url": "https://github.com/denfry"
+  },
+  "plugins": [
+    {
+      "name": "token-efficiency",
+      "source": "./plugins/token-efficiency",
+      "description": "Shorter answers and less context churn without losing accuracy. A skill with the habits, hooks that restate them each turn and flag wasted tool calls, and a usage report after each task."
+    },
+    {
+      "name": "readonly-guard",
+      "source": "./plugins/readonly-guard",
+      "description": "Keeps Claude read-only against the systems you name. Writes, forbidden API endpoints, forbidden MCP tools and secret files are refused before the call runs, in every permission mode. Rules live in .claude/readonly-guard.json."
+    },
+    {
+      "name": "triage-report",
+      "source": "./plugins/triage-report",
+      "description": "Crash reports to fixes. Stable crash signatures for Python, Rust, JVM, .NET, JS, Go and native Windows crashes, a known-issues registry that spots regressions, and skills for triage, test-first fixing and merging parallel fix branches."
+    },
+    {
+      "name": "rust-desktop-windows",
+      "source": "./plugins/rust-desktop-windows",
+      "description": "For Rust desktop apps on Windows: an audit script that checks the release profile, static CRT, subsystem, icon and manifest, panic hook, log file, CI, signing and ARM64 build, with references for each fix."
+    },
+    {
+      "name": "docx-preflight",
+      "source": "./plugins/docx-preflight",
+      "description": "Checks a Word document before it goes out: tracked changes, comments, hidden or white text, invisible characters, Cyrillic-Latin homoglyphs, names in the properties, broken cross-references, placeholders, macros, and optionally ГОСТ 7.32 formatting. Read-only, no dependencies."
+    },
+    {
+      "name": "github-workflow",
+      "source": "./plugins/github-workflow",
+      "description": "Issues, pull requests and review feedback with the gh CLI. Skills for each, a helper for PR status, unresolved review threads and failed CI logs, a linter for stock AI phrasing, and a hook that refuses AI attribution in commits, PRs, issues and releases."
+    },
+    {
+      "name": "codebase-index",
+      "source": {
+        "source": "github",
+        "repo": "denfry/codebase-index"
+      },
+      "description": "A local map of your codebase: find implementations, trace behaviour and predict change impact with file:line evidence. Needs the CLI: pip install codebase-index",
+      "homepage": "https://github.com/denfry/codebase-index",
+      "license": "MIT",
+      "keywords": [
+        "code-search",
+        "index",
+        "impact-analysis"
+      ]
+    },
+    {
+      "name": "build-polished-websites",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/denfry/build-polished-websites.git",
+        "path": "build-polished-websites"
+      },
+      "description": "Design, build, redesign or review distinctive production websites without the generic AI look: layout, accessibility, technical SEO, CMS platforms and Lighthouse quality gates.",
+      "version": "1.0.0",
+      "homepage": "https://github.com/denfry/build-polished-websites",
+      "license": "MIT",
+      "keywords": [
+        "web",
+        "design",
+        "frontend",
+        "seo",
+        "accessibility"
+      ]
+    },
+    {
+      "name": "agent-sync",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/denfry/agent-sync.git",
+        "path": "skills/agent-sync"
+      },
+      "description": "Several Claude Code sessions in one repository: presence, task claims, file locks and messages, so parallel agents do not overwrite each other's work. Needs the CLI: pip install claude-agent-sync",
+      "version": "0.4.0",
+      "homepage": "https://github.com/denfry/agent-sync",
+      "license": "MIT",
+      "keywords": [
+        "multi-agent",
+        "coordination",
+        "locks"
+      ]
+    },
+    {
+      "name": "humanizer",
+      "source": {
+        "source": "github",
+        "repo": "blader/humanizer",
+        "sha": "a32f24407364c74c812b43c15926d638bee1e072"
+      },
+      "description": "By blader (MIT). An editing pass that rewrites AI-sounding prose and keeps what it says.",
+      "author": {
+        "name": "blader",
+        "url": "https://github.com/blader"
+      },
+      "homepage": "https://github.com/blader/humanizer",
+      "license": "MIT"
+    },
+    {
+      "name": "humanizing-writing",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/AshwinSathian/humanize-writing-skill.git",
+        "path": "skills/humanizing-writing",
+        "sha": "b28a65f95442dbe404460aeda9a65e98cc22cd54"
+      },
+      "description": "By Ashwin Sathian (MIT). Rules for writing prose that does not read as machine-written, from the first draft: claims, sentence shape, endings.",
+      "author": {
+        "name": "Ashwin Sathian",
+        "url": "https://ashwinsathian.com/"
+      },
+      "homepage": "https://humanize.ashwinsathian.com",
+      "license": "MIT"
+    }
+  ]
+}

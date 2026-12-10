@@ -1,0 +1,2 @@
+# Shell scripts must keep LF: with core.autocrlf=true a CRLF run.sh breaks every hook.
+*.sh text eol=lf

@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "systems": [
+    {
+      "name": "Production API",
+      "why": "customer-facing data",
+      "hosts": [
+        "api.example.com"
+      ],
+      "allow_methods": [
+        "GET",
+        "HEAD",
+        "OPTIONS"
+      ]
+    },
+    {
+      "name": "Production database",
+      "why": "no migrations or ad-hoc writes outside the release process",
+      "hosts": [
+        "db.prod.internal"
+      ],
+      "clients": [
+        "psql",
+        "mysql"
+      ],
+      "deny_paths": [
+        "*"
+      ],
+      "action": "ask"
+    }
+  ],
+  "deny_tools": [
+    "mcp__*__deploy*",
+    "mcp__*__delete*"
+  ],
+  "deny_patterns": [
+    {
+      "regex": "\\b(kubectl|helm)\\b.*--context[= ]prod",
+      "why": "production cluster changes go through CI"
+    },
+    {
+      "regex": "\\bterraform\\s+(apply|destroy)\\b",
+      "why": "infrastructure changes go through review"
+    }
+  ],
+  "protect_files": [
+    ".env",
+    ".env.*.local",
+    "**/secrets/*",
+    "*.pem",
+    "*.key"
+  ]
+}
