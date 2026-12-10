@@ -21,11 +21,13 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import glob
 import os
+import posixpath
 import re
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote
 
 CONFIG_NAME = "readonly-guard.json"
 SHELL_TOOLS = {"Bash", "PowerShell"}
@@ -33,7 +35,11 @@ FILE_TOOLS = {"Read": "file_path", "Edit": "file_path", "Write": "file_path",
               "MultiEdit": "file_path", "NotebookEdit": "notebook_path",
               "NotebookRead": "notebook_path"}
 WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
-SAFE_WHEN_BROKEN = {"Read", "Grep", "Glob", "Edit", "Write", "MultiEdit", "LS", "TodoWrite"}
+READ_ONLY_TOOLS = {"Read", "Grep", "Glob", "LS", "TodoWrite"}
+WALK_LIMIT = 5000          # directory entries a Grep-scope check may visit
+SKIP_DIRS = {".git", "node_modules", "target", ".venv", "venv", "__pycache__", "dist", "build"}
+# Fallback when the config is unreadable: the usual secret files stay closed regardless.
+BUILTIN_SECRETS = [".env", ".env.*", "*.pem", "*.key", "id_rsa", "id_ed25519"]
 
 SYSTEM_KEYS = {"name", "why", "hosts", "clients", "direct", "allow_methods", "allow_paths",
                "deny_paths", "scan_code", "action"}
@@ -41,9 +47,11 @@ TOP_KEYS = {"$schema", "version", "systems", "deny_tools", "protect_files", "den
             "scan_code_exclude"}
 DEFAULT_CODE_EXCLUDE = ["*.md", "*.txt", "*.rst", "readonly-guard.json"]
 
-URL_RE = re.compile(r"""(?:https?|wss?)://[^\s'"`<>|;)]+""", re.I)
 TOKEN_SPLIT = re.compile(r"""[\s;|&<>()'"`=,]+""")
-SEPARATORS = re.compile(r"(?:&&|\|\||[;|\n])")
+# Command boundaries, including command substitution: a client in one segment must not
+# vouch for a direct call in another.
+SEPARATORS = re.compile(r"(?:&&|\|\||\$\(|[;|\n`()])")
+LEADING_ENV = r"^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:env\s+)?"
 
 
 class ConfigError(Exception):
@@ -173,13 +181,25 @@ def _norm(path: str) -> str:
     return path.replace("\\", "/")
 
 
+def _segments(path: str) -> list:
+    """Path segments after percent-decoding and dot-segment removal, so `%2e%2e` and
+    `a/../b` cannot dodge a pattern."""
+    path = path.split("?", 1)[0].split("#", 1)[0]
+    for _ in range(3):  # double-encoding
+        decoded = unquote(path)
+        if decoded == path:
+            break
+        path = decoded
+    path = posixpath.normpath("/" + _norm(path))
+    return [s for s in path.split("/") if s and s != "."]
+
+
 def path_matches(path: str, pattern: str) -> bool:
     """True if any trailing run of path segments matches the glob.
 
     `parameters/write-*` matches `/v1/parameters/write-data`; a pattern names the
     endpoint, wherever the API mounts it."""
-    path = path.split("?", 1)[0].split("#", 1)[0]
-    segs = [s for s in _norm(path).split("/") if s]
+    segs = _segments(path)
     pat = pattern.strip("/").lower()
     return any(fnmatch.fnmatchcase("/".join(segs[i:]).lower(), pat) for i in range(len(segs)))
 
@@ -195,14 +215,21 @@ def _segment_glob(pattern: str) -> re.Pattern:
 def path_allowed(path: str, pattern: str) -> bool:
     """Allowlist match: stricter than path_matches, so `device/*` does not let
     `device/7/attributes/shared` through."""
-    path = path.split("?", 1)[0].split("#", 1)[0]
-    segs = [s for s in _norm(path).split("/") if s]
+    segs = _segments(path)
     rx = _segment_glob(pattern)
     return any(rx.match("/".join(segs[i:]).lower()) for i in range(len(segs)))
 
 
 def file_protected(raw_path: str, rules: dict, project: Path):
     if not raw_path:
+        return None
+    if any(ch in raw_path for ch in "*?["):
+        # A shell glob: protected if anything it can expand to is.
+        base = raw_path if Path(raw_path).is_absolute() else str(project / raw_path)
+        for hit_path in glob.glob(base, recursive=True)[:200]:
+            found = file_protected(hit_path, rules, project)
+            if found:
+                return found
         return None
     candidate = Path(raw_path)
     if not candidate.is_absolute():
@@ -222,20 +249,83 @@ def file_protected(raw_path: str, rules: dict, project: Path):
     return None
 
 
+def grep_reaches_protected(tool_input: dict, rules: dict, project: Path):
+    """A Grep over a directory reads every file in it: refuse when that includes a
+    protected one the Grep's own glob does not rule out."""
+    pattern_glob = str(tool_input.get("glob") or "")
+    if pattern_glob:
+        for pattern, _ in rules["protect_files"]:
+            name_pat = _norm(pattern).rsplit("/", 1)[-1]
+            if fnmatch.fnmatchcase(name_pat.lower(), pattern_glob.lower()) or \
+                    fnmatch.fnmatchcase(pattern_glob.lower(), name_pat.lower()):
+                return pattern
+    root = Path(str(tool_input.get("path") or "") or project)
+    if not root.is_absolute():
+        root = project / root
+    if root.is_file():
+        return file_protected(str(root), rules, project)
+    seen = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        for name in filenames:
+            seen += 1
+            if pattern_glob and not fnmatch.fnmatchcase(name, pattern_glob.rsplit("/", 1)[-1]):
+                continue
+            found = file_protected(os.path.join(dirpath, name), rules, project)
+            if found:
+                return found
+        if seen > WALK_LIMIT:
+            break
+    return None
+
+
+CURL_ARG_SHORT = set("AbcCdDeEFHKmoqrTuUwxXyYz")
+
+
+def _curl_method(tokens: list):
+    method, implied = None, None
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok.startswith("--"):
+            name, _, value = tok[2:].partition("=")
+            if name == "request":
+                method = (value or (tokens[i + 1] if i + 1 < len(tokens) else "")).upper()
+            elif name.startswith(("data", "form")) or name == "json":
+                implied = implied or "POST"
+            elif name == "upload-file":
+                implied = "PUT"
+            elif name == "head":
+                implied = "HEAD"
+            elif name == "get":
+                implied = "GET"
+        elif tok.startswith("-") and len(tok) > 1:
+            # Clustered short options: -sXPOST, -sd@file, -sX POST.
+            for j, ch in enumerate(tok[1:], start=1):
+                if ch in CURL_ARG_SHORT:
+                    arg = tok[j + 1:] or (tokens[i + 1] if i + 1 < len(tokens) else "")
+                    if ch == "X":
+                        method = arg.upper()
+                    elif ch in "dF":
+                        implied = implied or "POST"
+                    elif ch == "T":
+                        implied = "PUT"
+                    break
+                if ch == "I":
+                    implied = "HEAD"
+                elif ch == "G":
+                    implied = "GET"
+        i += 1
+    return method or implied or "GET"
+
+
 def detect_method(command: str):
-    """HTTP method of a curl / wget / httpie / PowerShell call, if one can be read off."""
+    """HTTP method of a curl / wget / httpie / PowerShell call, or None when the command
+    talks to the host some other way (a script, a language one-liner)."""
     c = command
-    m = re.search(r"(?:-X|--request)\s*['\"]?([A-Za-z]+)", c)
-    if m and re.search(r"\bcurl\b", c, re.I):
-        return m.group(1).upper()
-    if re.search(r"\bcurl\b", c, re.I):
-        if re.search(r"\s(-T|--upload-file)\s", c):
-            return "PUT"
-        if re.search(r"\s(-d|--data[\w-]*|-F|--form[\w-]*|--json)(\s|=|$)", c):
-            return "POST"
-        if re.search(r"\s(-I|--head)(\s|$)", c):
-            return "HEAD"
-        return "GET"
+    if re.search(r"\bcurl(\.exe)?\b", c, re.I):
+        tokens = [t for t in re.split(r"\s+", c.replace('"', " ").replace("'", " ")) if t]
+        return _curl_method(tokens)
     m = re.search(r"-Method\s+['\"]?([A-Za-z]+)", c, re.I)
     if m:
         return m.group(1).upper()
@@ -249,21 +339,22 @@ def detect_method(command: str):
     m = re.search(r"\b(?:https?|http|xh)\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b", c)
     if m:
         return m.group(1).upper()
+    if re.search(r"\b(?:https?|http|xh)\s+(?:-\S+\s+)*\S", c):
+        return "GET"
     return None
 
 
-def _client_args(command: str, client: str) -> list:
-    """Non-flag arguments that follow each invocation of `client` in a shell command."""
-    args = []
-    for segment in SEPARATORS.split(command):
-        idx = segment.find(client)
-        if idx < 0:
-            continue
-        rest = segment[idx + len(client):]
-        for tok in TOKEN_SPLIT.split(rest):
-            if tok and not tok.startswith("-"):
-                args.append(tok)
-    return args
+def _invokes(segment: str, client: str):
+    """The rest of the segment if it *is* an invocation of client, else None."""
+    m = re.match(LEADING_ENV + re.escape(client) + r"(?=\s|$)", segment)
+    return segment[m.end():] if m else None
+
+
+def _host_paths(text: str, host: str) -> list:
+    """Paths used on host, with or without a scheme; '/' when it is named bare."""
+    rx = re.compile(r"(?<![\w.-])" + re.escape(host) + r"\.?(?::\d+)?(/[^\s'\"`<>|;)\\]*)?",
+                    re.I)
+    return [m.group(1) or "/" for m in rx.finditer(text)]
 
 
 def _code_of(tool: str, tool_input: dict) -> str:
@@ -283,6 +374,35 @@ def _code_tokens(code: str) -> list:
     return re.findall(r"[A-Za-z0-9_.~/{}:-]*[A-Za-z][A-Za-z0-9_.~/{}:-]*", code)
 
 
+def _self_protection(tool: str, tool_input: dict, text: str, is_shell: bool):
+    """Changing the guard itself, its config or the setting that enables it is the
+    user's call: never silent, whatever the config says."""
+    plugin_root = _norm(os.environ.get("CLAUDE_PLUGIN_ROOT") or
+                        str(Path(__file__).resolve().parent.parent)).lower()
+    data_dir = _norm(os.environ.get("CLAUDE_PLUGIN_DATA") or "").lower()
+    if tool in WRITE_TOOLS:
+        target = _norm(str(tool_input.get(FILE_TOOLS.get(tool, "file_path")) or "")).lower()
+        name = target.rsplit("/", 1)[-1]
+        if name == CONFIG_NAME or target.startswith(plugin_root) or \
+                (data_dir and target.startswith(data_dir)):
+            return "this changes readonly-guard itself or its rules"
+        if re.fullmatch(r"settings(\.local)?\.json", name) and "/.claude" in target:
+            return "this changes Claude Code settings, which can switch readonly-guard off"
+    if is_shell:
+        low = _norm(text).lower()
+        if re.fullmatch(r"\s*(?:python3?|py)(?:\.exe)?\s+\S*guard\.py\s+--(?:explain|check)\b[^>|;&`$]*",
+                        low):
+            return None  # read-only self-test used by the setup skill
+        if CONFIG_NAME in low or "readonly-guard" in low or plugin_root in low or \
+                (data_dir and data_dir in low):
+            return "this command touches readonly-guard, its rules or its data"
+        if re.search(r"\.claude[/\\]settings(\.local)?\.json", low) and \
+                re.search(r"(>|\btee\b|\bsed\b.*-i|\bmv\b|\bcp\b|\brm\b|set-content|"
+                          r"out-file|add-content|remove-item)", low):
+            return "this command may rewrite Claude Code settings, which can switch readonly-guard off"
+    return None
+
+
 def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
     """Return (action, reason) for the first rule the call breaks, or None."""
     findings = []
@@ -293,7 +413,9 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
     is_shell = tool in SHELL_TOOLS
     command = str(tool_input.get("command") or "") if is_shell else ""
     text = command if is_shell else json.dumps(tool_input, ensure_ascii=False)
-    lowered = text.lower()
+    guarded = _self_protection(tool, tool_input, text, is_shell)
+    if guarded:
+        hit("ask", guarded)
 
     for rule in rules["deny_tools"]:
         if fnmatch.fnmatchcase(tool, rule["tool"]):
@@ -304,10 +426,15 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
     candidates = []
     if path_key:
         candidates = [str(tool_input.get(path_key) or "")]
-    elif tool == "Grep":
-        candidates = [str(tool_input.get("path") or "")]
+    elif tool in ("Grep", "Glob"):
+        found = grep_reaches_protected(tool_input, rules, project) if rules["protect_files"] \
+            else None
+        if found:
+            hit("deny", f"this search would read files protected by {found!r}; narrow it "
+                "with a path or glob that leaves them out")
     elif is_shell:
-        candidates = [t for t in TOKEN_SPLIT.split(command) if t and not t.startswith("-")]
+        unquoted = command.replace('"', "").replace("'", "")
+        candidates = [t for t in TOKEN_SPLIT.split(unquoted) if t and not t.startswith("-")]
     for cand in candidates:
         pattern = file_protected(cand, rules, project) if cand else None
         if pattern:
@@ -322,31 +449,41 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
 
     for system in rules["systems"]:
         label = system["name"] + (f" ({system['why']})" if system["why"] else "")
-        mentions = any(h in lowered for h in system["hosts"])
-        via_client = is_shell and any(c in command for c in system["clients"])
-
-        if mentions and system["direct"] == "deny" and not via_client:
-            hit(system["action"], f"{label}: reach it only through "
-                f"{' or '.join(repr(c) for c in system['clients'])}, not directly")
-            continue
-
+        segments = SEPARATORS.split(command) if is_shell else [text]
         paths, first_args = [], []
-        if mentions:
-            for url in URL_RE.findall(text):
-                parts = urlsplit(url)
-                if (parts.hostname or "").lower() in system["hosts"]:
-                    paths.append(parts.path or "/")
-            if system["allow_methods"]:
-                method = "GET" if tool == "WebFetch" else detect_method(command) if is_shell else None
-                if method and method not in system["allow_methods"]:
-                    hit(system["action"], f"{label}: HTTP {method} is not allowed, only "
-                        f"{', '.join(system['allow_methods'])}")
-        if via_client:
-            for client in system["clients"]:
-                args = _client_args(command, client)
+        for segment in segments:
+            seg_lower = segment.lower()
+            seg_hosts = [h for h in system["hosts"] if h in seg_lower]
+            client_rest = None
+            if is_shell:
+                for client in system["clients"]:
+                    client_rest = _invokes(segment, client)
+                    if client_rest is not None:
+                        break
+            if client_rest is not None:
+                args = [t for t in TOKEN_SPLIT.split(client_rest) if t and not t.startswith("-")]
                 paths += args
                 if args:
                     first_args.append(args[0])
+                continue
+            if not seg_hosts:
+                continue
+            if system["direct"] == "deny":
+                hit(system["action"], f"{label}: reach it only through "
+                    f"{' or '.join(repr(c) for c in system['clients'])}, not directly")
+                continue
+            for host in seg_hosts:
+                paths += _host_paths(segment, host)
+            if system["allow_methods"]:
+                method = "GET" if tool == "WebFetch" else detect_method(segment) if is_shell \
+                    else None
+                if is_shell and method is None:
+                    hit(system["action"], f"{label}: only {', '.join(system['allow_methods'])} "
+                        "is allowed, and this command's HTTP method cannot be verified; use curl "
+                        "with an explicit method")
+                elif method and method not in system["allow_methods"]:
+                    hit(system["action"], f"{label}: HTTP {method} is not allowed, only "
+                        f"{', '.join(system['allow_methods'])}")
 
         for p in paths:
             for pattern in system["deny_paths"]:
@@ -356,7 +493,7 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
         if system["allow_paths"]:
             checked = [p for p in paths if p.startswith("/")] + first_args
             for p in checked:
-                if p.strip("/") and not any(path_allowed(p, a) for a in system["allow_paths"]):
+                if not any(path_allowed(p, a) for a in system["allow_paths"]):
                     hit(system["action"], f"{label}: {p!r} is not on the read-only allowlist "
                         f"({', '.join(system['allow_paths'])})")
 
@@ -408,8 +545,16 @@ def hook() -> int:
         rules = load_rules(project)
     except ConfigError as exc:
         # Fail closed: a guard that silently stops guarding is worse than one that stops
-        # the session until its config is fixed. Reading and fixing files stays possible.
-        if tool in SAFE_WHEN_BROKEN:
+        # the session until its config is fixed. Reading stays possible, and so does
+        # editing the config itself (with the user's approval); the usual secrets stay shut.
+        fallback = {"protect_files": [(p, project) for p in BUILTIN_SECRETS]}
+        path_key = FILE_TOOLS.get(tool)
+        target = str(tool_input.get(path_key) or "") if path_key else ""
+        if tool in READ_ONLY_TOOLS and not file_protected(target, fallback, project):
+            return 0
+        if tool in WRITE_TOOLS and _norm(target).rsplit("/", 1)[-1] == CONFIG_NAME:
+            print(json.dumps(_decision("ask", "this edits the readonly-guard config, which is "
+                                              f"currently broken ({exc})")))
             return 0
         print(json.dumps(_decision("deny", f"its config is broken, so nothing that could "
                                            f"reach a protected system runs until it is "
@@ -495,4 +640,4 @@ if __name__ == "__main__":
         if len(sys.argv) == 1:
             print(json.dumps(_decision("deny", f"internal error ({exc!r}); report it and "
                                                "disable the plugin if it persists")))
-        sys.exit(0)
+        sys.exit(0)  # a decision was printed: the launcher must use it, not retry

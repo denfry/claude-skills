@@ -194,8 +194,10 @@ def test_no_config_means_no_opinion(tmp_path):
 def test_broken_config_fails_closed_but_lets_you_fix_it(project):
     action, reason = run(project, "Bash", {"command": "ls"}, config_text="{not json")
     assert action == "deny" and "config is broken" in reason
+    assert run(project, "Read", {"file_path": ".claude/readonly-guard.json"})[0] is None
     assert run(project, "Edit", {"file_path": ".claude/readonly-guard.json",
-                                 "old_string": "a", "new_string": "b"})[0] is None
+                                 "old_string": "a", "new_string": "b"})[0] == "ask"
+    assert run(project, "Read", {"file_path": ".env"})[0] == "deny"  # secrets stay shut
 
 
 @pytest.mark.parametrize("config,message", [
@@ -241,7 +243,7 @@ def test_shipped_examples_are_valid(tmp_path, name):
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh")
 def test_launcher_runs_guard(project):
-    env = dict(os.environ, CLAUDE_PROJECT_DIR=str(project), CLAUDE_PLUGIN_DATA=str(project / "d"),
+    env = dict(os.environ, CLAUDE_PROJECT_DIR=str(project),
                HOME=str(project / "home"), USERPROFILE=str(project / "home"))
     payload = json.dumps({"tool_name": "mcp__onec__onec_write", "tool_input": {}}).encode()
     proc = subprocess.run(["sh", str(PLUGIN / "scripts" / "guard.sh")], input=payload,
@@ -262,3 +264,89 @@ def test_launcher_fails_closed_without_python(project):
                                    capture_output=True, env=env).stdout:
         pytest.skip("a Python interpreter lives next to sh on this machine")
     assert b'"deny"' in proc.stdout
+
+
+# ------------------------------------------------------------------ bypass regressions
+
+@pytest.mark.parametrize("command", [
+    "node tools/scada/scada.mjs last-data 1; curl -X POST https://api.scada.example/v1/x",
+    "node tools/scada/scada.mjs last-data 1 && curl https://api.scada.example/v1/x",
+    "echo $(curl https://api.scada.example/v1/x) node tools/scada/scada.mjs",
+    "curl https://api.scada.example/v1/x # node tools/scada/scada.mjs",
+])
+def test_client_in_one_segment_does_not_vouch_for_another(project, command):
+    assert bash(project, command)[0] == "deny"
+
+
+def test_client_with_env_prefix_still_counts(project):
+    assert bash(project, "TZ=UTC node tools/scada/scada.mjs last-data 1")[0] is None
+
+
+@pytest.mark.parametrize("command", [
+    "curl -sXPOST https://iot.example.net/v1.1/telemetry",
+    "curl -sX POST https://iot.example.net/v1.1/telemetry",
+    "curl -sd x=1 https://iot.example.net/v1.1/telemetry",
+    "curl --request=DELETE https://iot.example.net/v1.1/telemetry",
+    "curl -T f https://iot.example.net/v1.1/telemetry",
+    "python -c \"import requests; requests.post('https://iot.example.net/v1.1/telemetry')\"",
+])
+def test_method_cannot_be_disguised(project, command):
+    assert bash(project, command)[0] == "deny"
+
+
+def test_get_with_clustered_flags_is_still_allowed(project):
+    assert bash(project, "curl -sSL https://iot.example.net/v1.1/telemetry")[0] is None
+
+
+@pytest.mark.parametrize("command", [
+    "curl iot.example.net/v1.1/device/7/attributes/shared",
+    "curl https://iot.example.net/v1.1/device/7/../7/attributes/shared",
+    "curl https://iot.example.net/v1.1/device/7/%61ttributes/shared",
+    "curl https://iot.example.net./v1.1/device/7/attributes/shared",
+])
+def test_url_normalisation(project, command):
+    assert bash(project, command)[0] == "deny"
+
+
+def test_encoded_forbidden_path_through_client(project):
+    assert bash(project, "node tools/scada/scada.mjs parameters/%77rite-data 1")[0] == "deny"
+
+
+@pytest.mark.parametrize("tool,tool_input", [
+    ("Grep", {"pattern": "KEY", "path": "tools"}),
+    ("Grep", {"pattern": "KEY"}),
+    ("Grep", {"pattern": "KEY", "glob": "*.env"}),
+    ("Bash", {"command": "cat tools/*/.en?"}),
+    ("Bash", {"command": "cat tools/scada/.e\"\"nv"}),
+])
+def test_protected_file_reach(project, tool, tool_input):
+    (project / "tools" / "scada").mkdir(parents=True)
+    (project / "tools" / "scada" / ".env").write_text("KEY=1")
+    assert run(project, tool, tool_input)[0] == "deny"
+
+
+def test_grep_that_excludes_protected_files_is_fine(project):
+    (project / "tools" / "scada").mkdir(parents=True)
+    (project / "tools" / "scada" / ".env").write_text("KEY=1")
+    (project / "src").mkdir()
+    assert run(project, "Grep", {"pattern": "KEY", "path": "src"})[0] is None
+    assert run(project, "Grep", {"pattern": "KEY", "glob": "*.ts"})[0] is None
+
+
+@pytest.mark.parametrize("tool,tool_input", [
+    ("Write", {"file_path": ".claude/readonly-guard.json", "content": "{}"}),
+    ("Edit", {"file_path": "C:/Users/x/.claude/settings.json", "old_string": "a",
+              "new_string": "b"}),
+    ("Bash", {"command": "rm .claude/readonly-guard.json"}),
+    ("Bash", {"command": "sed -i s/true/false/ ~/.claude/settings.json"}),
+    ("Edit", {"file_path": str(PLUGIN / "scripts" / "guard.py"), "old_string": "a",
+              "new_string": "b"}),
+])
+def test_guard_cannot_be_switched_off_silently(project, tool, tool_input):
+    assert run(project, tool, tool_input)[0] in ("ask", "deny")
+
+
+def test_self_test_commands_are_not_treated_as_tampering(project):
+    cmd = f'python "{GUARD}" --check "curl https://iot.example.net/v1.2/device"'
+    assert bash(project, cmd.replace('"', ""))[0] is None
+    assert bash(project, f"python {GUARD} --explain > .claude/readonly-guard.json")[0] == "ask"
