@@ -1,0 +1,21 @@
+{
+  "name": "triage-report",
+  "displayName": "Triage Report",
+  "version": "1.0.0",
+  "description": "From a crash log, stack trace or user bug report to a fix with a test: stable crash signatures for Python, Rust, JVM, .NET, JS, Go and native Windows crashes, a registry of known issues with fixed-in verdicts, and skills for triage, reproduce-first fixing and merging parallel fix branches.",
+  "author": {
+    "name": "denfry",
+    "url": "https://github.com/denfry"
+  },
+  "homepage": "https://github.com/denfry/claude-skills/tree/main/plugins/triage-report",
+  "repository": "https://github.com/denfry/claude-skills",
+  "license": "MIT",
+  "keywords": [
+    "crash",
+    "triage",
+    "bug-report",
+    "stack-trace",
+    "debugging",
+    "regression"
+  ]
+}
