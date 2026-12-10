@@ -11,7 +11,6 @@ Env:
   TOKEN_EFFICIENCY_REFRESH=N re-inject the full contract every N turns (default 10)
 """
 
-import os
 import re
 import sys
 from pathlib import Path
@@ -86,10 +85,7 @@ def main() -> None:
     if turn == 1:
         _state.prune_old_state()
 
-    try:
-        refresh = max(1, int(os.environ.get("TOKEN_EFFICIENCY_REFRESH", "10")))
-    except ValueError:
-        refresh = 10
+    refresh = _state.int_option("REFRESH", "refresh_every", 10, minimum=1)
 
     if DEPTH_REQUEST.search(prompt):
         text = DEPTH_OVERRIDE

@@ -31,6 +31,32 @@ def disabled() -> bool:
     return os.environ.get("TOKEN_EFFICIENCY_OFF", "").strip() not in ("", "0", "false")
 
 
+def _option_raw(env_name: str, option_key: str):
+    """TOKEN_EFFICIENCY_<ENV_NAME> wins; otherwise the plugin's userConfig value, which
+    Claude Code exports as CLAUDE_PLUGIN_OPTION_<KEY>."""
+    candidates = (f"TOKEN_EFFICIENCY_{env_name}", f"CLAUDE_PLUGIN_OPTION_{option_key}",
+                  f"CLAUDE_PLUGIN_OPTION_{option_key.upper()}")
+    for name in candidates:
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    return None
+
+
+def int_option(env_name: str, option_key: str, default: int, minimum: int = 0) -> int:
+    try:
+        return max(minimum, int(float(_option_raw(env_name, option_key))))
+    except (TypeError, ValueError):
+        return default
+
+
+def bool_option(env_name: str, option_key: str, default: bool) -> bool:
+    value = _option_raw(env_name, option_key)
+    if value is None:
+        return default
+    return value.lower() not in ("0", "false", "no", "off")
+
+
 def read_event() -> dict:
     """Parse the hook payload from stdin. Never raises.
 

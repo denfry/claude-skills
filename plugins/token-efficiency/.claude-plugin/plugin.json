@@ -16,5 +16,51 @@
     "efficiency",
     "cost",
     "hooks"
-  ]
+  ],
+  "userConfig": {
+    "refresh_every": {
+      "type": "number",
+      "title": "Full contract every N turns",
+      "description": "How often the full token-efficiency contract is re-injected; other turns get a one-line reminder.",
+      "default": 10,
+      "min": 1,
+      "max": 100
+    },
+    "max_warnings": {
+      "type": "number",
+      "title": "Waste warnings per session",
+      "description": "Cap on trajectory warnings (re-reads, re-runs) per session. 0 silences them.",
+      "default": 12,
+      "min": 0,
+      "max": 100
+    },
+    "report_after": {
+      "type": "number",
+      "title": "Waste events before a nudge",
+      "description": "New waste events needed before a summary note is added to the next prompt.",
+      "default": 3,
+      "min": 1,
+      "max": 100
+    },
+    "task_report": {
+      "type": "boolean",
+      "title": "Per-task usage line",
+      "description": "Show time, tokens, cache hit rate and one tip after each task. Displayed only, never sent to the model.",
+      "default": true
+    },
+    "context_audit": {
+      "type": "boolean",
+      "title": "Weekly context-baseline audit",
+      "description": "At session start, at most weekly, look for plugins, skills, agents and MCP servers unused for 30 days that still cost context on every request.",
+      "default": true
+    },
+    "context_audit_min_tokens": {
+      "type": "number",
+      "title": "Audit reporting threshold",
+      "description": "Mention the audit only when at least this many tokens per request are recoverable.",
+      "default": 4000,
+      "min": 0,
+      "max": 200000
+    }
+  }
 }

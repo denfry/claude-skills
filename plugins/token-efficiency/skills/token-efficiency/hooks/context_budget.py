@@ -384,6 +384,9 @@ def hook_mode() -> None:
     if event.get("source") == "resume":
         return  # a resumed session already paid the baseline; nothing to decide
 
+    if not _state.bool_option("CONTEXT_AUDIT", "context_audit", True):
+        return
+
     cached = _load_json(AUDIT_CACHE, {})
     if time.time() - float(cached.get("at", 0)) < AUDIT_TTL:
         return
@@ -392,10 +395,7 @@ def hook_mode() -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     AUDIT_CACHE.write_text(json.dumps({"at": result["at"]}) + "\n", encoding="utf-8")
 
-    try:
-        floor = int(os.environ.get("TOKEN_EFFICIENCY_BUDGET_MIN", DEFAULT_MIN_TOKENS))
-    except ValueError:
-        floor = DEFAULT_MIN_TOKENS
+    floor = _state.int_option("BUDGET_MIN", "context_audit_min_tokens", DEFAULT_MIN_TOKENS)
     if result["recoverable"] < floor:
         return
 

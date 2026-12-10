@@ -19,7 +19,6 @@ Env:
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 from datetime import datetime
@@ -164,7 +163,7 @@ def main() -> None:
     total = sum(int(v) for v in waste.values())
 
     stats = None
-    if os.environ.get("TOKEN_EFFICIENCY_TASK_REPORT", "1").strip() not in ("0", "false"):
+    if _state.bool_option("TASK_REPORT", "task_report", True):
         stats = task_stats(event.get("transcript_path", ""))
 
     _state.append_metric(
@@ -193,10 +192,7 @@ def main() -> None:
             f"💡 {_tip(stats, waste)}"
         )
 
-    try:
-        threshold = max(1, int(os.environ.get("TOKEN_EFFICIENCY_REPORT_AT", "3")))
-    except ValueError:
-        threshold = 3
+    threshold = _state.int_option("REPORT_AT", "report_after", 3, minimum=1)
 
     if total - int(state.get("reported_at", 0)) >= threshold:
         # Not returned as Stop additionalContext: that makes Claude keep working, i.e. a

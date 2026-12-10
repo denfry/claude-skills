@@ -14,10 +14,10 @@ Requires the `claude` CLI on PATH and an authenticated session. The skill arm lo
 this checkout as a plugin (`--plugin-dir`), so nothing needs to be installed first; the
 baseline arm sets TOKEN_EFFICIENCY_OFF=1, which also silences any installed copy.
 
-WARNING: runs the agent with --dangerously-skip-permissions so it can edit files
-without prompting. It only ever points at a throwaway copy of evals/fixtures/ in the
-system temp directory, never the real repo — but don't run it on a machine where that
-flag is unacceptable.
+Runs headless with --permission-mode acceptEdits and a narrow --allowedTools list
+(file tools plus the sample repo's test runners), against a throwaway copy of
+evals/fixtures/ in the system temp directory. Anything else the agent tries is denied,
+identically in both arms, rather than run unchecked.
 """
 
 import argparse
@@ -37,6 +37,14 @@ PLUGIN_DIR = SKILL_DIR.parent.parent
 FIXTURES = EVALS_DIR / "fixtures"
 SAMPLE_REPO = FIXTURES / "sample-repo"
 DOCS = FIXTURES / "docs"
+
+# What an eval may do without a prompt. Narrow on purpose: edits inside the throwaway
+# run directory and the sample repo's own test runners, nothing else. Anything outside
+# this list is denied in headless mode instead of running unchecked.
+ALLOWED_TOOLS = [
+    "Read", "Edit", "Write", "Grep", "Glob",
+    "Bash(python -m pytest *)", "Bash(pytest *)", "Bash(python -m unittest *)",
+]
 
 # Metrics where lower is better, in the order they are reported.
 METRICS = ["output_tokens", "num_turns", "duration_s", "cost_usd"]
@@ -71,8 +79,9 @@ def run_once(prompt: str, run_dir: Path, skill_on: bool, timeout: int) -> dict:
     cmd = [
         "claude", "-p", prompt,
         "--output-format", "json",
-        "--dangerously-skip-permissions",
+        "--permission-mode", "acceptEdits",
         "--add-dir", str(run_dir),
+        "--allowedTools", *ALLOWED_TOOLS,
     ]
     if not skill_on:
         # Also silences a globally installed copy of the hooks, so the baseline is clean.
@@ -82,7 +91,7 @@ def run_once(prompt: str, run_dir: Path, skill_on: bool, timeout: int) -> dict:
         # Load the plugin from this checkout: the arm measures the code under test, not
         # whatever version happens to be installed.
         env.pop("TOKEN_EFFICIENCY_OFF", None)
-        cmd += ["--plugin-dir", str(PLUGIN_DIR)]
+        cmd += ["--plugin-dir", str(PLUGIN_DIR), "--allowedTools", "Skill"]
 
     started = time.time()
     proc = subprocess.run(

@@ -351,3 +351,36 @@ def test_launcher_passes_arguments(home):
                           capture_output=True, text=True, timeout=30,
                           env=dict(os.environ, CLAUDE_PLUGIN_DATA=str(home)))
     assert "last 3 days" in proc.stdout
+
+
+# ------------------------------------------------------------------ plugin options
+
+def test_plugin_option_sets_refresh_and_env_overrides_it(home):
+    opt = {"CLAUDE_PLUGIN_OPTION_REFRESH_EVERY": "2"}
+    payload = {"session_id": "s1", "prompt": "x"}
+    run_hook(home, "efficiency_core.py", payload, env=opt)
+    second = context_of(run_hook(home, "efficiency_core.py", payload, env=opt))
+    assert "TOKEN-EFFICIENCY CONTRACT" in second  # turn 2 is a refresh turn with N=2
+
+    run_hook(home, "efficiency_core.py", {"session_id": "s2", "prompt": "x"},
+             env={**opt, "TOKEN_EFFICIENCY_REFRESH": "50"})
+    second = context_of(run_hook(home, "efficiency_core.py", {"session_id": "s2", "prompt": "x"},
+                                 env={**opt, "TOKEN_EFFICIENCY_REFRESH": "50"}))
+    assert "TOKEN-EFFICIENCY CONTRACT" not in second
+
+
+def test_plugin_option_disables_task_report(home):
+    transcript = home / "t.jsonl"
+    _write_transcript(transcript)
+    out = run_hook(home, "session_report.py",
+                   {"session_id": "s1", "transcript_path": str(transcript)},
+                   env={"CLAUDE_PLUGIN_OPTION_TASK_REPORT": "false"})
+    assert out is None
+
+
+def test_plugin_options_match_manifest():
+    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    declared = set(manifest["userConfig"])
+    source = "".join(p.read_text(encoding="utf-8") for p in HOOKS.glob("*.py"))
+    used = set(__import__("re").findall(r'_option\(\s*"[A-Z_]+",\s*"([a-z_]+)"', source))
+    assert used == declared

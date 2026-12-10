@@ -12,6 +12,9 @@ nothing.
 - `/token-efficiency:stats [days]`: tokens, cache hit rate, per-task medians and
   flagged waste from the recorded metrics. Hidden from the model's skill listing, so it
   adds nothing to the context baseline.
+- Plugin settings in `/config` (`userConfig`): refresh interval, warning cap, nudge
+  threshold, per-task report, context audit on/off and its threshold. Env vars still
+  override them.
 - `run.sh` launcher that finds a working Python 3.9+ on any OS and caches the pick.
 - End-to-end test suite for every hook, the installer, launcher and stats; CI on Linux,
   macOS and Windows with `claude plugin validate --strict`.
@@ -33,6 +36,11 @@ nothing.
   and loads this checkout with `--plugin-dir`.
 - `install.py` refuses to install hooks while the plugin is enabled (they would fire
   twice). The context-budget audit never proposes disabling this plugin.
+
+### Security
+- The eval harness no longer runs with `--dangerously-skip-permissions`; it uses
+  `acceptEdits` and an explicit `--allowedTools` list (file tools and the sample repo's
+  test runners).
 
 ### Changed
 - Layout: the skill moved to `plugins/token-efficiency/skills/token-efficiency/`; eval

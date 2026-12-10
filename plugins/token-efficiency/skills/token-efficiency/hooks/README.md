@@ -53,13 +53,20 @@ python hooks/stats.py --days 30
 
 ## Tuning
 
-| Env var | Default | Effect |
-|---|---|---|
-| `TOKEN_EFFICIENCY_OFF` | unset | `1` disables all hooks — used by `evals/measure.py` for the baseline arm |
-| `TOKEN_EFFICIENCY_TASK_REPORT` | `1` | `0` disables the per-task usage report shown after each completed task |
-| `TOKEN_EFFICIENCY_REFRESH` | `10` | Re-inject the full contract every N turns |
-| `TOKEN_EFFICIENCY_MAX_WARN` | `12` | Cap trajectory warnings per session |
-| `TOKEN_EFFICIENCY_REPORT_AT` | `3` | New waste events required before the `Stop` report speaks |
+Installed as a plugin, the settings are in `/config` (or asked for in the install
+dialog). An env var with the same meaning overrides the plugin setting, and is the only
+way to tune a manual install.
+
+| Plugin setting | Env var | Default | Effect |
+|---|---|---|---|
+| — | `TOKEN_EFFICIENCY_OFF` | unset | `1` disables all hooks (the eval harness uses it for the baseline arm); plugin users disable the plugin in `/plugin` |
+| `task_report` | `TOKEN_EFFICIENCY_TASK_REPORT` | on | Per-task usage line after each task |
+| `refresh_every` | `TOKEN_EFFICIENCY_REFRESH` | `10` | Re-inject the full contract every N turns |
+| `max_warnings` | `TOKEN_EFFICIENCY_MAX_WARN` | `12` | Cap trajectory warnings per session |
+| `report_after` | `TOKEN_EFFICIENCY_REPORT_AT` | `3` | New waste events before a note rides along with the next prompt |
+| `context_audit` | `TOKEN_EFFICIENCY_CONTEXT_AUDIT` | on | Weekly audit of unused always-on context at session start |
+| `context_audit_min_tokens` | `TOKEN_EFFICIENCY_BUDGET_MIN` | `4000` | Stay silent below this many recoverable tokens per request |
+| — | `TOKEN_EFFICIENCY_AUTOFIX` | unset | `1` makes the audit prune instead of only reporting (reversible with `--restore`) |
 
 ## Design notes
 

@@ -15,7 +15,6 @@ Env:
   TOKEN_EFFICIENCY_MAX_WARN=N   cap warnings per session (default 12)
 """
 
-import os
 import re
 import sys
 from pathlib import Path
@@ -148,10 +147,7 @@ def main() -> None:
     elif tool == "Bash":
         message = _check_bash(event, state, turn)
 
-    try:
-        max_warn = max(0, int(os.environ.get("TOKEN_EFFICIENCY_MAX_WARN", "12")))
-    except ValueError:
-        max_warn = 12
+    max_warn = _state.int_option("MAX_WARN", "max_warnings", 12)
 
     if message and state.get("warnings_emitted", 0) >= max_warn:
         message = None
