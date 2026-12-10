@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "systems": [
+    {
+      "name": "IoT telemetry hub",
+      "why": "shared attributes are pushed to field sensors",
+      "hosts": [
+        "iot.example.com"
+      ],
+      "allow_methods": [
+        "GET"
+      ],
+      "allow_paths": [
+        "v1.2/device",
+        "v1.1/device/*",
+        "v1.1/telemetry"
+      ]
+    }
+  ],
+  "protect_files": [
+    ".env"
+  ]
+}

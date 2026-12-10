@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "systems": [
+    {
+      "name": "SCADA cloud",
+      "why": "a parameter write can stop pumps or valves on a live site",
+      "hosts": [
+        "api.owencloud.ru",
+        "web.owencloud.ru"
+      ],
+      "clients": [
+        "node tools/owen/owen.mjs"
+      ],
+      "direct": "deny",
+      "deny_paths": [
+        "parameters/write-*",
+        "write-template*",
+        "device-management/*",
+        "modbus/*",
+        "event/create",
+        "event/edit",
+        "event/delete",
+        "update-parameter-settings",
+        "mark-as-read",
+        "log-read",
+        "event-log/read"
+      ],
+      "scan_code": true
+    }
+  ],
+  "protect_files": [
+    "tools/*/.env"
+  ]
+}

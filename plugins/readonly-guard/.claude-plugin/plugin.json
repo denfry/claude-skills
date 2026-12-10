@@ -1,0 +1,22 @@
+{
+  "name": "readonly-guard",
+  "displayName": "Read-only Guard",
+  "version": "1.0.0",
+  "description": "Keeps Claude read-only against the systems you name: blocks writes, forbidden API endpoints, forbidden MCP tools and secret files before the call runs, in every permission mode. Rules live in .claude/readonly-guard.json.",
+  "author": {
+    "name": "denfry",
+    "url": "https://github.com/denfry"
+  },
+  "homepage": "https://github.com/denfry/claude-skills/tree/main/plugins/readonly-guard",
+  "repository": "https://github.com/denfry/claude-skills",
+  "license": "MIT",
+  "keywords": [
+    "safety",
+    "read-only",
+    "production",
+    "guardrails",
+    "hooks",
+    "scada",
+    "api"
+  ]
+}

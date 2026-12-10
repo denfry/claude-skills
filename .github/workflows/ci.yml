@@ -34,6 +34,7 @@ jobs:
         with:
           node-version: 20
       - run: npm install --global --silent @anthropic-ai/claude-code
-      - run: claude plugin validate ./plugins/token-efficiency --strict
+      - run: |
+          for p in plugins/*/; do claude plugin validate "$p" --strict; done
       - run: claude plugin validate .
       - run: python scripts/build_skill.py

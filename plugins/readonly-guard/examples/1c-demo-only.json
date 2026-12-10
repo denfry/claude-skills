@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "deny_tools": [
+    {
+      "tool": "mcp__onec__onec_write",
+      "why": "writes go to accounting data; only the user runs them"
+    }
+  ],
+  "deny_patterns": [
+    {
+      "regex": "Ref=\\\\?\"?(?!1c_demo\\b)\\w",
+      "why": "connect only to the demo infobase, never the production one",
+      "tools": [
+        "Bash",
+        "PowerShell",
+        "mcp__*"
+      ]
+    }
+  ],
+  "protect_files": [
+    ".env"
+  ]
+}

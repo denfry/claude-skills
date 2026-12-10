@@ -10,6 +10,11 @@
       "name": "token-efficiency",
       "source": "./plugins/token-efficiency",
       "description": "Keeps every Claude response lean without losing accuracy: a skill with standing token-efficiency habits, plus hooks that re-assert them each turn, flag concrete tool-use waste, and show a per-task usage report."
+    },
+    {
+      "name": "readonly-guard",
+      "source": "./plugins/readonly-guard",
+      "description": "Keeps Claude read-only against the systems you name: blocks writes, forbidden API endpoints, forbidden MCP tools and secret files before the call runs, in every permission mode. Rules live in .claude/readonly-guard.json."
     }
   ]
 }
