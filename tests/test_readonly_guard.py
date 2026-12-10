@@ -439,6 +439,8 @@ def test_plain_reads_still_pass_under_both_readings(project):
     "printf -v CURL_HOME /tmp/x; curl https://iot.example.net/v1.1/telemetry",
     "$env:USERPROFILE='C:/x'; curl.exe https://iot.example.net/v1.1/telemetry",
     "source env.sh && curl https://iot.example.net/v1.1/telemetry",
+    "ni env:CURL_HOME -Value C:/x; curl.exe https://iot.example.net/v1.1/telemetry",
+    "X+=1; HOME+=/x curl https://iot.example.net/v1.1/telemetry",
 ])
 def test_environment_changes_make_the_method_unverifiable(project, command):
     assert bash(project, command)[0] == "deny"

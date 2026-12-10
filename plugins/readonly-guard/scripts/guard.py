@@ -568,8 +568,8 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
     hidden_options = is_shell and re.search(
         r"(?:^|\s)(?:-K|--config)(?:\s|=|$)"
         r"|(?:^|[\s;&|(`{])(?:export|declare|typeset|local|readonly|read|set|setx|source|\.)\s"
-        r"|printf\s+-v|\$env:|SetEnvironmentVariable|Set-Item\s+env:"
-        r"|\b(?:CURL_HOME|XDG_CONFIG_HOME|WGETRC|HOME|USERPROFILE|APPDATA)\s*=", command, re.I)
+        r"|printf\s+-v|\benv:|SetEnvironmentVariable|(?:^|[\s;&|(`{])[A-Za-z_]\w*\+?=(?=\S)"
+        r"|\b(?:CURL_HOME|XDG_CONFIG_HOME|WGETRC|HOME|USERPROFILE|APPDATA)\b", command, re.I)
     for system in rules["systems"]:
         label = system["name"] + (f" ({system['why']})" if system["why"] else "")
         paths, first_args = [], []
