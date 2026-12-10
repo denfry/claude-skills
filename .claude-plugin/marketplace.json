@@ -78,7 +78,6 @@
         "path": "skills/agent-sync"
       },
       "description": "Several Claude Code sessions in one repository: presence, task claims, file locks and messages, so parallel agents do not overwrite each other's work. Needs the CLI: pip install claude-agent-sync",
-      "version": "0.4.0",
       "homepage": "https://github.com/denfry/agent-sync",
       "license": "MIT",
       "keywords": [
