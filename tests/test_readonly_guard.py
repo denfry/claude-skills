@@ -414,3 +414,21 @@ def test_unverifiable_glob_does_not_mask_a_real_hit(project):
     (project / "tools" / "scada" / ".env").write_text("K=1")
     assert bash(project, "cat many/* tools/scada/.env")[0] == "deny"
     assert bash(project, "cat many/*")[0] == "ask"
+
+
+# ------------------------------------------------------------------ fourth-round regressions
+
+@pytest.mark.parametrize("command", [
+    'curl -s https://iot.example.net/v1.1/telemetry # "\ncurl -X POST https://iot.example.net/v1.1/telemetry',
+    'echo "$(curl -X POST https://iot.example.net/v1.1/telemetry)"',
+    'echo "`curl -d x https://iot.example.net/v1.1/telemetry`"',
+    "export CURL_HOME=/tmp/x; curl https://iot.example.net/v1.1/telemetry",
+    "curl --config=/tmp/c https://iot.example.net/v1.1/telemetry",
+])
+def test_comments_substitutions_and_hidden_options(project, command):
+    assert bash(project, command)[0] == "deny"
+
+
+def test_plain_reads_still_pass_under_both_readings(project):
+    assert bash(project, 'curl -s "https://iot.example.net/v1.1/telemetry?a=1"')[0] is None
+    assert bash(project, "node tools/scada/scada.mjs last-data 4512 --json")[0] is None

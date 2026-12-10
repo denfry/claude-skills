@@ -224,6 +224,20 @@ def split_segments(command: str) -> list:
     return [seg for seg in segments if seg.strip()]
 
 
+NAIVE_SEPARATORS = re.compile(r"&&|\|\||\$\(|[;&|\n\r`(){}#]")
+
+
+def all_segments(command: str) -> list:
+    """Two readings of the command: quote-aware, and naive (split on every separator
+    character, quotes or not). Checks run on both and a refusal from either wins, so a
+    quoting trick that fools one reading is caught by the other."""
+    out = split_segments(command)
+    for seg in NAIVE_SEPARATORS.split(command):
+        if seg.strip() and seg not in out:
+            out.append(seg)
+    return out
+
+
 def _shell_words(text: str) -> list:
     """Words as the shell would see them (quotes and escapes resolved); a crude split if
     the text does not parse, which only ever yields more candidates, never fewer."""
@@ -546,9 +560,14 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
             hit(rule["action"], rule["why"] or f"the call matches the forbidden pattern "
                 f"{rule['regex']!r}")
 
+    segments = all_segments(command) if is_shell else [text]
+    # Anything that redirects curl/wget to options we cannot see makes every method in
+    # this command unverifiable.
+    hidden_options = is_shell and re.search(
+        r"(?:^|\s)(?:-K|--config)(?:\s|=|$)|(?:^|[\s;&|(])(?:export\s+)?"
+        r"(?:CURL_HOME|XDG_CONFIG_HOME|WGETRC|HOME)=|\$env:(?:CURL_HOME|HOME)", command, re.I)
     for system in rules["systems"]:
         label = system["name"] + (f" ({system['why']})" if system["why"] else "")
-        segments = split_segments(command) if is_shell else [text]
         paths, first_args = [], []
         for segment in segments:
             seg_lower = segment.lower()
@@ -576,8 +595,8 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
             for host in seg_hosts:
                 paths += _host_paths(segment, host)
             if system["allow_methods"]:
-                method = "GET" if tool == "WebFetch" else detect_method(segment) if is_shell \
-                    else None
+                method = "GET" if tool == "WebFetch" else None if hidden_options \
+                    else detect_method(segment) if is_shell else None
                 if is_shell and method is None:
                     hit(system["action"], f"{label}: only {', '.join(system['allow_methods'])} "
                         "is allowed, and this command's HTTP method cannot be verified; use curl "
