@@ -204,3 +204,29 @@ def test_registry_lifecycle_and_version_verdicts(tmp_path):
 def test_bad_signature_rejected(tmp_path):
     proc = run("--registry", str(tmp_path / "k.json"), "known", "add", "xyz", "--title", "t")
     assert proc.returncode == 2
+
+
+def test_windows_zip_slip_is_refused(tmp_path):
+    z = tmp_path / "r.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("C:/evil/a.txt", PYTHON)
+        zf.writestr("C:evil.txt", PYTHON)
+        zf.writestr("//server/share/x.txt", PYTHON)
+        zf.writestr("ok/b.txt", RUST)
+    proc = run("--registry", str(tmp_path / "k.json"), "report", str(z))
+    assert proc.returncode == 0, proc.stderr
+    assert "1 distinct fault(s) in 1 file(s)" in proc.stdout
+
+
+def test_adversarial_input_stays_fast(tmp_path):
+    import time
+    blobs = ["Traceback (most recent call last):\n" * 20000,
+             "   1: x" + " " * 200000 + "\n",
+             "panic: x\ngoroutine 1\n" + "a(" * 50000,
+             ("\n" + " " * 50) * 40000]
+    f = tmp_path / "evil.txt"
+    for blob in blobs:
+        f.write_text(blob, encoding="utf-8")
+        start = time.monotonic()
+        assert run("--registry", str(tmp_path / "k.json"), "report", str(f)).returncode == 0
+        assert time.monotonic() - start < 15

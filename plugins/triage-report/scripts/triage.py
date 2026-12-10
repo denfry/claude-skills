@@ -28,7 +28,7 @@ import re
 import sys
 import tempfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_ZIP_TOTAL = 200 * 1024 * 1024
@@ -107,8 +107,8 @@ def _own(func: str, path: str, own_prefixes: list, library_path=None) -> bool:
 
 def parse_python(text: str, own: list) -> list:
     faults = []
-    for block in re.finditer(r"Traceback \(most recent call last\):\n(.*?)(?=\n\S)(\n[^\n]*)",
-                             text, re.S):
+    for block in re.finditer(r"Traceback \(most recent call last\):\n((?:[ \t][^\n]*\n)*)([^\n]*)",
+                             text):
         frames = []
         for m in re.finditer(r'File "([^"]+)", line (\d+), in (\S+)', block.group(1)):
             path, line, func = m.group(1), m.group(2), m.group(3)
@@ -129,8 +129,8 @@ def parse_rust(text: str, own: list) -> list:
         return []
     msg = m.group(2) or (m.group(4) or "").strip()
     frames = []
-    for fm in re.finditer(r"^\s*\d+:\s+(?:0x[0-9a-f]+ - )?(\S.*?)\s*\n(?:\s+at (\S+))?",
-                          text, re.M):
+    for fm in re.finditer(r"^[ \t]*\d+:[ \t]+(?:0x[0-9a-f]+ - )?(\S[^\n]*?)[ \t]*\n"
+                          r"(?:[ \t]+at (\S+))?", text, re.M):
         func, where = fm.group(1), fm.group(2) or ""
         frames.append({"func": func, "where": mask(where), "own": _own(func, where, own)})
     if not frames:
@@ -149,7 +149,7 @@ def parse_jvm(text: str, own: list) -> list:
     head = heads[-1]
     tail = text[head.end():]
     frames = []
-    for fm in re.finditer(r"^\s+at ([\w$.<>/]+)\(([^)]*)\)", tail, re.M):
+    for fm in re.finditer(r"^[ \t]+at ([\w$.<>/]+)\(([^)\n]*)\)", tail, re.M):
         func, where = fm.group(1), fm.group(2)
         frames.append({"func": func, "where": where, "own": _own(func, "", own)})
         if len(frames) > 60:
@@ -163,7 +163,7 @@ def parse_dotnet(text: str, own: list) -> list:
     if not head:
         return []
     frames = []
-    for fm in re.finditer(r"^\s+at ([\w.`<>\[\]+]+)\([^)]*\)(?: in (.+?):line (\d+))?",
+    for fm in re.finditer(r"^[ \t]+at ([\w.`<>\[\]+]+)\([^)\n]*\)(?: in ([^\n]+?):line (\d+))?",
                           text[head.end():], re.M):
         func = fm.group(1)
         where = f"{mask(fm.group(2))}:{fm.group(3)}" if fm.group(2) else ""
@@ -176,7 +176,7 @@ def parse_js(text: str, own: list) -> list:
     if not head:
         return []
     frames = []
-    for fm in re.finditer(r"^\s+at (?:(\S+?) \()?([^()\s]+?):(\d+):\d+\)?$",
+    for fm in re.finditer(r"^[ \t]+at (?:(\S+?) \()?([^()\s]+?):(\d+):\d+\)?$",
                           text[head.start():], re.M):
         func = fm.group(1) or "<anonymous>"
         path = fm.group(2)
@@ -191,7 +191,8 @@ def parse_go(text: str, own: list) -> list:
     if not head or "goroutine " not in text:
         return []
     frames = []
-    for fm in re.finditer(r"^([\w./*()-]+)\(.*\)\n\s+(\S+?):(\d+)", text[head.end():], re.M):
+    for fm in re.finditer(r"^([\w./*-]+(?:\(\*?[\w.]+\)[\w./-]*)*)\([^\n]*\)\n[ \t]+(\S+?):(\d+)",
+                          text[head.end():], re.M):
         func, path = fm.group(1), fm.group(2)
         frames.append({"func": func, "where": f"{mask(path)}:{fm.group(3)}",
                        "own": _own(func, path, own)})
@@ -283,13 +284,17 @@ def _safe_extract(archive: Path, dest: Path) -> list:
         for info in members:
             if info.is_dir():
                 continue
-            name = Path(info.filename.replace("\\", "/"))
-            if name.is_absolute() or ".." in name.parts:
+            raw = info.filename.replace("\\", "/")
+            win, posix = PureWindowsPath(raw), PurePosixPath(raw)
+            if win.anchor or posix.anchor or ".." in posix.parts or ":" in raw:
                 continue  # zip-slip: never write outside dest
+            name = Path(*posix.parts)
             total += info.file_size
             if info.file_size > MAX_FILE_BYTES or total > MAX_ZIP_TOTAL:
                 raise ValueError(f"{archive.name}: unpacked size over the limit")
-            target = dest / name
+            target = (dest / name).resolve()
+            if dest.resolve() not in target.parents:
+                continue
             target.parent.mkdir(parents=True, exist_ok=True)
             with zf.open(info) as src, open(target, "wb") as dst:
                 dst.write(src.read(MAX_FILE_BYTES + 1)[:MAX_FILE_BYTES])
