@@ -17,9 +17,20 @@ All of them install from one marketplace (see [Installing](#installing)).
 | [token-efficiency](plugins/token-efficiency/skills/token-efficiency/SKILL.md) | Governs how Claude reasons, writes, uses tools and manages context on every response, so output and context growth stay small without losing accuracy. Hooks flag blind re-reads and repeated commands; `/token-efficiency:stats` shows the session numbers. |
 | [readonly-guard](plugins/readonly-guard/skills/readonly-guard/SKILL.md) | A PreToolUse hook that keeps Claude read-only against systems you name (a production API, a SCADA cloud, a database, an MCP server): only allowed clients, methods and paths go through, secrets files stay unread, and the rules hold in every permission mode. |
 | [triage-report](plugins/triage-report/skills/triage-report/SKILL.md) | From a crash log or user bug report to a fix with a test: stable crash signatures for Python, Rust, JVM, .NET, JS, Go and native Windows crashes, a known-issues registry that spots regressions, and skills for reproduce-first fixing and merging parallel fix branches. |
+| [rust-desktop-windows](plugins/rust-desktop-windows/skills/rust-desktop-windows/SKILL.md) | Shipping Rust desktop apps on Windows: an audit script that checks a crate or workspace (release profile, static CRT, subsystem, icon and manifest, panic hook and log file, CI, signing, ARM64), plus conventions, release CI and a pitfalls table. |
+| [docx-preflight](plugins/docx-preflight/skills/docx-preflight/SKILL.md) | Checks a Word document before it goes out: tracked changes, comments, hidden, white and tiny text, invisible characters, Cyrillic-Latin homoglyphs, names in the properties, broken cross-references, placeholders, macros, and an optional ГОСТ 7.32 profile. Read-only, no dependencies. |
+| [github-workflow](plugins/github-workflow/skills/pull-request/SKILL.md) | Issues, pull requests and review feedback with `gh`, written like a person wrote them: PR status, unresolved review threads and failed CI logs in one command, a linter for stock AI phrasing, and a hook that blocks AI attribution in commits, PRs, issues and releases. |
 | [codebase-index](https://github.com/denfry/codebase-index) | A local map of your codebase: find implementations, trace behaviour and predict change impact with `file:line` evidence. Needs `pip install codebase-index`. |
 | [build-polished-websites](https://github.com/denfry/build-polished-websites) | Design, build or review production websites without the generic AI look: layout, accessibility, technical SEO, Lighthouse quality gates. |
 | [agent-sync](https://github.com/denfry/agent-sync) | Several Claude Code sessions in one repository: presence, task claims, file locks and messages. Needs `pip install claude-agent-sync`. |
+| [humanizer](https://github.com/blader/humanizer) | By blader. An editing pass that rewrites AI-sounding prose without changing what it says. |
+| [humanizing-writing](https://github.com/AshwinSathian/humanize-writing-skill) | By Ashwin Sathian. Rules for prose that does not read as machine-written, applied while drafting. |
+
+The last two are other people's work, listed from their own repositories and pinned to
+a reviewed commit (neither ships hooks or MCP servers). Together with github-workflow's
+linter they cover text Claude writes for people: the hook stops attribution, the
+linter flags stock phrasing in PRs and issues, and the two writing plugins fix the
+prose itself.
 
 ### Works well with
 
@@ -90,6 +101,11 @@ Inside Claude Code:
 /plugin install token-efficiency@denfry-skills
 ```
 
+Every other plugin installs the same way: `/plugin install <name>@denfry-skills`,
+for example `readonly-guard@denfry-skills` or `docx-preflight@denfry-skills`. All the
+bundled scripts need Python 3.9+ and nothing else; codebase-index and agent-sync also
+need their CLI from pip.
+
 Or in one step on Claude Code 2.1.275 or later:
 
 ```text
@@ -153,6 +169,11 @@ and the skill body does not depend on them.
 ```
 .claude-plugin/marketplace.json   — this repo as a plugin marketplace
 plugins/
+├── readonly-guard/               — PreToolUse guard: scripts/guard.py, examples/, skill
+├── triage-report/                — scripts/triage.py, skills triage-report, fix-report, merge-batch
+├── rust-desktop-windows/         — scripts/audit.py, skill with references/
+├── docx-preflight/               — scripts/preflight.py, skill
+├── github-workflow/              — scripts/ghflow.py, attribution hook, skills issue, pull-request, pr-feedback
 └── token-efficiency/
     ├── .claude-plugin/plugin.json
     ├── hooks/hooks.json          — wires the hook scripts when installed as a plugin
@@ -165,7 +186,7 @@ plugins/
             ├── evals/            — A/B harness, eval prompts and fixtures
             └── references/       — worked examples, loaded on demand
 scripts/                          — .skill packaging, release-notes helper
-tests/                            — end-to-end tests for every hook
+tests/                            — end-to-end tests for every hook and script
 ```
 
 `SKILL.md` frontmatter is what Claude uses to decide *when* to consult a skill, so the
