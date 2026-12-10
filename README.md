@@ -8,11 +8,33 @@
 A collection of skills for [Claude Code](https://claude.com/claude-code), claude.ai,
 and other Claude agent surfaces.
 
-## Skills
+## Plugins
 
-| Skill | What it does |
+All of them install from one marketplace (see [Installing](#installing)).
+
+| Plugin | What it does |
 |---|---|
-| [token-efficiency](plugins/token-efficiency/skills/token-efficiency/SKILL.md) (plugin) | Applies to every response, not one task type — code, writing, research, analysis, and plain chat alike, on any surface. Governs how Claude reasons, writes, uses tools, and manages its own context so output and context growth stay small without losing accuracy — trimming filler, redundant restatement, unnecessary verification loops, redundant re-reads, and bloated code. |
+| [token-efficiency](plugins/token-efficiency/skills/token-efficiency/SKILL.md) | Governs how Claude reasons, writes, uses tools and manages context on every response, so output and context growth stay small without losing accuracy. Hooks flag blind re-reads and repeated commands; `/token-efficiency:stats` shows the session numbers. |
+| [readonly-guard](plugins/readonly-guard/skills/readonly-guard/SKILL.md) | A PreToolUse hook that keeps Claude read-only against systems you name (a production API, a SCADA cloud, a database, an MCP server): only allowed clients, methods and paths go through, secrets files stay unread, and the rules hold in every permission mode. |
+| [triage-report](plugins/triage-report/skills/triage-report/SKILL.md) | From a crash log or user bug report to a fix with a test: stable crash signatures for Python, Rust, JVM, .NET, JS, Go and native Windows crashes, a known-issues registry that spots regressions, and skills for reproduce-first fixing and merging parallel fix branches. |
+| [codebase-index](https://github.com/denfry/codebase-index) | A local map of your codebase: find implementations, trace behaviour and predict change impact with `file:line` evidence. Needs `pip install codebase-index`. |
+| [build-polished-websites](https://github.com/denfry/build-polished-websites) | Design, build or review production websites without the generic AI look: layout, accessibility, technical SEO, Lighthouse quality gates. |
+| [agent-sync](https://github.com/denfry/agent-sync) | Several Claude Code sessions in one repository: presence, task claims, file locks and messages. Needs `pip install claude-agent-sync`. |
+
+### Works well with
+
+[`security-guidance`](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/security-guidance),
+Anthropic's official security plugin: pattern warnings on edits, an LLM review of
+the diff when Claude finishes a turn, and an agentic review on every `git commit`.
+It comes from the official marketplace, which Claude Code ships with:
+
+```text
+/plugin install security-guidance@claude-plugins-official
+```
+
+It pairs naturally with readonly-guard: one stops Claude from touching what it must
+not, the other catches what Claude writes. Every readonly-guard bypass fixed so far
+was first reported by it.
 
 ## token-efficiency
 
