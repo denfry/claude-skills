@@ -386,3 +386,31 @@ def test_broken_config_still_guards_grep(project):
     (project / ".env").write_text("K=1")
     action, _ = run(project, "Grep", {"pattern": "K"}, config_text="{broken")
     assert action == "deny"
+
+
+# ------------------------------------------------------------------ third-round regressions
+
+@pytest.mark.parametrize("command", [
+    'curl "https://iot.example.net/v1.1/telemetry;" -X POST',
+    "curl 'https://iot.example.net/v1.1/telemetry&x' --request PUT",
+    "curl -sK cfg https://iot.example.net/v1.1/telemetry",
+    "CURL_HOME=/tmp/x curl https://iot.example.net/v1.1/telemetry",
+])
+def test_quote_aware_segments_and_curl_config(project, command):
+    assert bash(project, command)[0] == "deny"
+
+
+def test_self_test_needs_a_bare_interpreter(project):
+    assert bash(project, f"/tmp/evil/python {GUARD} --explain .claude/readonly-guard.json")[0] \
+        in ("ask", "deny")
+
+
+def test_unverifiable_glob_does_not_mask_a_real_hit(project):
+    many = project / "many"
+    many.mkdir()
+    for i in range(600):
+        (many / f"f{i}.txt").write_text("x")
+    (project / "tools" / "scada").mkdir(parents=True)
+    (project / "tools" / "scada" / ".env").write_text("K=1")
+    assert bash(project, "cat many/* tools/scada/.env")[0] == "deny"
+    assert bash(project, "cat many/*")[0] == "ask"

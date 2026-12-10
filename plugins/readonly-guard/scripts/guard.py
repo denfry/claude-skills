@@ -51,9 +51,6 @@ TOP_KEYS = {"$schema", "version", "systems", "deny_tools", "protect_files", "den
 DEFAULT_CODE_EXCLUDE = ["*.md", "*.txt", "*.rst", "readonly-guard.json"]
 
 TOKEN_SPLIT = re.compile(r"""[\s;|&<>()'"`=,]+""")
-# Command boundaries, including command substitution: a client in one segment must not
-# vouch for a direct call in another.
-SEPARATORS = re.compile(r"(?:&&|\|\||\$\(|[;|&\n\r`()]|(?:^|(?<=\s))[{}](?=\s|;|$))")
 LEADING_ENV = r"^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:env\s+)?"
 
 
@@ -184,15 +181,64 @@ def _norm(path: str) -> str:
     return path.replace("\\", "/")
 
 
+def split_segments(command: str) -> list:
+    """Command segments, split on ; & && || | newline $( ` ( ) and { } groups, but only
+    outside quotes, so `curl "https://h/x;" -X POST` stays one segment."""
+    segments, buf, quote, i = [], [], None, 0
+    while i < len(command):
+        ch = command[i]
+        if quote:
+            if ch == "\\" and quote == '"' and i + 1 < len(command):
+                buf.append(command[i:i + 2])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            buf.append(ch)
+            i += 1
+            continue
+        if ch in "'\"":
+            quote = ch
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < len(command):
+            buf.append(command[i:i + 2])
+            i += 2
+            continue
+        two = command[i:i + 2]
+        if two in ("&&", "||", "$("):
+            segments.append("".join(buf))
+            buf = []
+            i += 2
+            continue
+        if ch in ";&|\n\r`()" or (ch in "{}" and (i == 0 or command[i - 1].isspace())
+                                    and (i + 1 == len(command) or command[i + 1] in " \t;\n")):
+            segments.append("".join(buf))
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    segments.append("".join(buf))
+    return [seg for seg in segments if seg.strip()]
+
+
 def _shell_words(text: str) -> list:
     """Words as the shell would see them (quotes and escapes resolved); a crude split if
     the text does not parse, which only ever yields more candidates, never fewer."""
-    # Windows paths: a backslash that is not escaping a quote, space or $ is a separator.
-    text = re.sub(r"\\(?![\"'\s$`\\])", "/", text)
     try:
         return shlex.split(text, posix=True)
     except ValueError:
         return [t for t in TOKEN_SPLIT.split(text.replace("\\", "")) if t]
+
+
+def _shell_words_all(text: str) -> list:
+    """Shell words, plus the same text read with backslashes as Windows path separators:
+    two readings, so a check matches whichever one the real shell would use."""
+    windows = re.sub(r"\\(?![\"'\s$`])", "/", text)
+    words = _shell_words(text)
+    return words + [w for w in _shell_words(windows) if w not in words]
 
 
 def _segments(path: str) -> list:
@@ -318,9 +364,13 @@ def _curl_method(tokens: list):
                 implied = "HEAD"
             elif name == "get":
                 implied = "GET"
+            elif name == "config":
+                return None
         elif tok.startswith("-") and len(tok) > 1:
             # Clustered short options: -sXPOST, -sd@file, -sX POST.
             for j, ch in enumerate(tok[1:], start=1):
+                if ch == "K":
+                    return None  # options read from a config file we do not see
                 if ch in CURL_ARG_SHORT:
                     arg = tok[j + 1:] or (tokens[i + 1] if i + 1 < len(tokens) else "")
                     if ch == "X":
@@ -346,8 +396,8 @@ def detect_method(command: str):
                          r"Invoke-WebRequest|irm|iwr)(?:\.exe)?(?=\s|$)", c, re.I)
     if not tool_word:
         return None  # a script or one-liner: its method cannot be read off the command
-    if re.search(r"(?:^|\s)(?:-K|--config)(?:\s|=|$)", c):
-        return None  # options come from a file we do not see
+    if re.match(r"^\s*(?:[A-Za-z_]\w*=\S*\s+)*?(?:CURL_HOME|HOME|XDG_CONFIG_HOME)=", c):
+        return None  # points curl at a different .curlrc
     if tool_word.group(1).lower() == "curl":
         return _curl_method(_shell_words(c)[1:])
     m = re.search(r"-Method\s+['\"]?([A-Za-z]+)", c, re.I)
@@ -403,10 +453,12 @@ def _is_self_test(command: str) -> bool:
     the setup skill to prove a config. No shell metacharacters, no second command."""
     if re.search(r"[\n\r;&|<>()`$#{}]", command):
         return False
-    words = _shell_words(command)
+    words = _shell_words(re.sub(r"\\(?![\"'\s$`])", "/", command)) if os.name == "nt" \
+        else _shell_words(command)
     return (len(words) >= 3
-            and re.fullmatch(r"(?:.*[/\\])?(?:python3?|py)(?:\.exe)?", words[0], re.I) is not None
-            and os.path.realpath(words[1]) == os.path.realpath(__file__)
+            and re.fullmatch(r"(?:python3?|py)(?:\.exe)?", words[0], re.I) is not None
+            and os.path.realpath(_norm(words[1]) if os.name == "nt" else words[1])
+            == os.path.realpath(__file__)
             and words[2] in ("--explain", "--check"))
 
 
@@ -419,15 +471,16 @@ def _self_protection(tool: str, tool_input: dict, text: str, is_shell: bool):
     plugin_root = _norm(os.path.realpath(plugin_root)).lower()
     if tool in WRITE_TOOLS:
         raw = str(tool_input.get(FILE_TOOLS.get(tool, "file_path")) or "")
-        target = _norm(os.path.realpath(raw) if raw else "").lower()
-        name = target.rsplit("/", 1)[-1]
-        if name == CONFIG_NAME or target.startswith(plugin_root) or \
-                (data_dir and target.startswith(data_dir)):
-            return "this changes readonly-guard itself or its rules"
-        if re.fullmatch(r"settings(\.local)?\.json", name) and "/.claude" in target:
-            return "this changes Claude Code settings, which can switch readonly-guard off"
+        for target in {_norm(raw).lower(), _norm(os.path.realpath(raw) if raw else "").lower()}:
+            name = target.rsplit("/", 1)[-1]
+            if name == CONFIG_NAME or target.startswith(plugin_root) or \
+                    (data_dir and target.startswith(data_dir)):
+                return "this changes readonly-guard itself or its rules"
+            if re.fullmatch(r"settings(\.local)?\.json", name) and "/.claude" in target:
+                return "this changes Claude Code settings, which can switch readonly-guard off"
     if is_shell:
-        low = _norm(" ".join(_shell_words(text)) + " " + text).lower()
+        low = _norm(" ".join(_shell_words_all(text)) + " " + text + " "
+                    + re.sub(r"[\\'\"]", "", text)).lower()
         if CONFIG_NAME in low or "readonly-guard" in low or plugin_root in low or \
                 (data_dir and data_dir in low):
             return "this command touches readonly-guard, its rules or its data"
@@ -448,16 +501,15 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
     is_shell = tool in SHELL_TOOLS
     command = str(tool_input.get("command") or "") if is_shell else ""
     text = command if is_shell else json.dumps(tool_input, ensure_ascii=False)
-    if is_shell and _is_self_test(command):
-        return None
-    guarded = _self_protection(tool, tool_input, text, is_shell)
-    if guarded:
-        hit("ask", guarded)
-
     for rule in rules["deny_tools"]:
         if fnmatch.fnmatchcase(tool, rule["tool"]):
             hit(rule["action"], f"the tool {tool} is not allowed here"
                 + (f" ({rule['why']})" if rule["why"] else ""))
+    if is_shell and _is_self_test(command) and not findings:
+        return None
+    guarded = _self_protection(tool, tool_input, text, is_shell)
+    if guarded:
+        hit("ask", guarded)
 
     path_key = FILE_TOOLS.get(tool)
     candidates = []
@@ -473,17 +525,21 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
                 "with a path or glob that leaves them out")
     elif is_shell:
         unquoted = command.replace('"', "").replace("'", "").replace("\\\n", "")
-        candidates = [t for t in _shell_words(command) + TOKEN_SPLIT.split(unquoted)
+        candidates = [t for t in _shell_words_all(command) + TOKEN_SPLIT.split(unquoted)
                       if t and not t.startswith("-")]
+    too_wide = None
     for cand in candidates:
         pattern = file_protected(cand, rules, project) if cand else None
         if pattern == UNVERIFIABLE:
-            hit("ask", f"{cand} expands to too many files to check against the protected ones")
-            break
+            too_wide = too_wide or cand
+            continue
         if pattern:
             hit("deny", f"{cand} is a protected file (matches {pattern!r}); its contents "
                 "must not be read, printed, copied or changed")
             break
+
+    if too_wide:
+        hit("ask", f"{too_wide} expands to too many files to check against the protected ones")
 
     for rule in rules["deny_patterns"]:
         if any(fnmatch.fnmatchcase(tool, t) for t in rule["tools"]) and rule["rx"].search(text):
@@ -492,7 +548,7 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
 
     for system in rules["systems"]:
         label = system["name"] + (f" ({system['why']})" if system["why"] else "")
-        segments = SEPARATORS.split(command) if is_shell else [text]
+        segments = split_segments(command) if is_shell else [text]
         paths, first_args = [], []
         for segment in segments:
             seg_lower = segment.lower()
@@ -504,7 +560,7 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
                     if client_rest is not None:
                         break
             if client_rest is not None:
-                args = [t for t in _shell_words(client_rest) if t and not t.startswith("-")]
+                args = [t for t in _shell_words_all(client_rest) if t and not t.startswith("-")]
                 paths += args
                 for host in seg_hosts:
                     paths += _host_paths(segment, host)
