@@ -432,3 +432,13 @@ def test_comments_substitutions_and_hidden_options(project, command):
 def test_plain_reads_still_pass_under_both_readings(project):
     assert bash(project, 'curl -s "https://iot.example.net/v1.1/telemetry?a=1"')[0] is None
     assert bash(project, "node tools/scada/scada.mjs last-data 4512 --json")[0] is None
+
+
+@pytest.mark.parametrize("command", [
+    "declare -x CURL_HOME=/tmp/x; curl https://iot.example.net/v1.1/telemetry",
+    "printf -v CURL_HOME /tmp/x; curl https://iot.example.net/v1.1/telemetry",
+    "$env:USERPROFILE='C:/x'; curl.exe https://iot.example.net/v1.1/telemetry",
+    "source env.sh && curl https://iot.example.net/v1.1/telemetry",
+])
+def test_environment_changes_make_the_method_unverifiable(project, command):
+    assert bash(project, command)[0] == "deny"

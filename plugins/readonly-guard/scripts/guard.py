@@ -563,9 +563,13 @@ def evaluate(tool: str, tool_input: dict, rules: dict, project: Path):
     segments = all_segments(command) if is_shell else [text]
     # Anything that redirects curl/wget to options we cannot see makes every method in
     # this command unverifiable.
+    # Any change to the environment in the same command counts: it may point curl or
+    # wget at a config file we do not see.
     hidden_options = is_shell and re.search(
-        r"(?:^|\s)(?:-K|--config)(?:\s|=|$)|(?:^|[\s;&|(])(?:export\s+)?"
-        r"(?:CURL_HOME|XDG_CONFIG_HOME|WGETRC|HOME)=|\$env:(?:CURL_HOME|HOME)", command, re.I)
+        r"(?:^|\s)(?:-K|--config)(?:\s|=|$)"
+        r"|(?:^|[\s;&|(`{])(?:export|declare|typeset|local|readonly|read|set|setx|source|\.)\s"
+        r"|printf\s+-v|\$env:|SetEnvironmentVariable|Set-Item\s+env:"
+        r"|\b(?:CURL_HOME|XDG_CONFIG_HOME|WGETRC|HOME|USERPROFILE|APPDATA)\s*=", command, re.I)
     for system in rules["systems"]:
         label = system["name"] + (f" ({system['why']})" if system["why"] else "")
         paths, first_args = [], []
