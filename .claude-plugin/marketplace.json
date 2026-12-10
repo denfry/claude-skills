@@ -32,6 +32,11 @@
       "description": "Check a Word document before it goes out: tracked changes, comments, hidden, white and tiny text, invisible characters, Cyrillic-Latin homoglyphs, names and generator traces in the properties, broken cross-references, placeholders, macros, and an optional ГОСТ 7.32 formatting profile. Read-only, no dependencies."
     },
     {
+      "name": "github-workflow",
+      "source": "./plugins/github-workflow",
+      "description": "Issues and pull requests with the gh CLI, written like a person wrote them: skills to open issues, prepare PRs and work through review feedback, a helper for unresolved review threads, PR status and failed CI logs, a linter for stock AI phrasing, and a hook that blocks AI attribution in commits, PRs, issues and releases."
+    },
+    {
       "name": "codebase-index",
       "source": {
         "source": "github",
@@ -81,6 +86,34 @@
         "coordination",
         "locks"
       ]
+    },
+    {
+      "name": "humanizer",
+      "source": {
+        "source": "github",
+        "repo": "blader/humanizer"
+      },
+      "description": "By blader (MIT). Rewrites AI-sounding text so it reads like the writer without changing what it says: an editing pass over finished prose.",
+      "author": {
+        "name": "blader",
+        "url": "https://github.com/blader"
+      },
+      "homepage": "https://github.com/blader/humanizer",
+      "license": "MIT"
+    },
+    {
+      "name": "humanizing-writing",
+      "source": {
+        "source": "github",
+        "repo": "AshwinSathian/humanize-writing-skill"
+      },
+      "description": "By Ashwin Sathian (MIT). Rules for writing prose that does not read as machine-written, from the first draft: claims, sentence shape, endings.",
+      "author": {
+        "name": "Ashwin Sathian",
+        "url": "https://ashwinsathian.com/"
+      },
+      "homepage": "https://humanize.ashwinsathian.com",
+      "license": "MIT"
     }
   ]
 }
