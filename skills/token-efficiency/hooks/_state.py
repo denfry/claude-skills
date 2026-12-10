@@ -71,6 +71,13 @@ def save(session_id: str, state: dict) -> None:
         pass
 
 
+def forget_context(session_id: str) -> None:
+    """Compaction or /clear dropped earlier tool output: re-reading it is legitimate again."""
+    state = load(session_id)
+    state["reads"], state["edited"], state["commands"] = {}, {}, {}
+    save(session_id, state)
+
+
 def prune_old_state() -> None:
     """Drop state files from sessions that ended days ago."""
     cutoff = time.time() - MAX_STATE_AGE_DAYS * 86400

@@ -378,6 +378,9 @@ def format_report(result: dict) -> str:
 
 def hook_mode() -> None:
     event = _state.read_event()
+    if event.get("source") in ("compact", "clear"):
+        _state.forget_context(event.get("session_id", "unknown"))
+        return  # same session, same baseline: the audit already ran at startup
     if event.get("source") == "resume":
         return  # a resumed session already paid the baseline; nothing to decide
 

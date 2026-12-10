@@ -7,8 +7,8 @@ calls — plus one targeted optimization tip. The report goes out as
 context, so it costs zero tokens.
 
 It also appends a metrics line to state/token-efficiency/metrics.jsonl (what
-`evals/measure.py` reads), and speaks *into the conversation* only when enough
-new waste has accumulated since the last report to be worth the tokens.
+`evals/measure.py` reads), and queues a note for the *next prompt* only when enough new waste has accumulated
+since the last report to be worth the tokens.
 
 Env:
   TOKEN_EFFICIENCY_OFF=1          disable entirely
@@ -195,19 +195,19 @@ def main() -> None:
         threshold = 3
 
     if total - int(state.get("reported_at", 0)) >= threshold:
-        state["reported_at"] = total
-        _state.save(session_id, state)
+        # Not returned as Stop additionalContext: that makes Claude keep working, i.e. a
+        # whole extra turn re-sending the full context just to read a nudge. Queued here,
+        # efficiency_core.py delivers it with the user's next prompt instead.
         detail = ", ".join(f"{n} {LABELS[k]}" for k, n in waste.items() if n and k in LABELS)
-        output["hookSpecificOutput"] = {
-            "hookEventName": "Stop",
-            "additionalContext": (
-                f"Trajectory check: this session has accumulated {detail}. That cost compounds "
-                "across turns far more than any single long reply. For the rest of the session: "
-                "search to a line range before reading, trust tools that succeeded, and re-run a "
-                "check only when something it depends on changed (SKILL.md §4-§5). "
-                "No need to reply to this."
-            ),
-        }
+        state["reported_at"] = total
+        state["pending_notice"] = (
+            f"Trajectory check: this session has accumulated {detail}. That cost compounds "
+            "across turns far more than any single long reply. For the rest of the session: "
+            "search to a line range before reading, trust tools that succeeded, and re-run a "
+            "check only when something it depends on changed (SKILL.md §4-§5). "
+            "No need to reply to this."
+        )
+        _state.save(session_id, state)
 
     if output:
         print(json.dumps(output))

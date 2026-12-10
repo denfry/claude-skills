@@ -12,7 +12,7 @@ deterministic rather than advisory.
 |---|---|---|
 | `efficiency_core.py` | `UserPromptSubmit` | Re-injects the core contract every turn. Full text on turn 1 and every 10th turn, one line otherwise, and the depth *guardrail* instead of the brevity rules when the prompt asks for thoroughness (detected in 12+ languages: EN, RU, UK, ES, PT, IT, FR, DE, ZH, JA, KO). |
 | `trajectory_guard.py` | `PostToolUse` | Watches the trajectory and speaks only on a concrete waste pattern: re-reading an unchanged range, reading a file back after this turn's own edit, reading a large file whole with no prior search, or re-running a build/test that already ran. |
-| `session_report.py` | `Stop` | On every task completion, parses the transcript and shows the user a one-line usage report — wall-clock time, input/output tokens, cache hit rate, tool calls — plus one targeted optimization tip. Sent as `systemMessage`, so it displays in the terminal but costs zero model tokens. Also appends per-turn metrics to `~/.claude/state/token-efficiency/metrics.jsonl`, and reports accumulated waste into the conversation only once enough of it has piled up to be worth saying. |
+| `session_report.py` | `Stop` | On every task completion, parses the transcript and shows the user a one-line usage report — wall-clock time, input/output tokens, cache hit rate, tool calls — plus one targeted optimization tip. Sent as `systemMessage`, so it displays in the terminal but costs zero model tokens. Also appends per-turn metrics to `~/.claude/state/token-efficiency/metrics.jsonl`, and, once enough waste has piled up to be worth saying, queues a note that rides along with the user's *next* prompt — a `Stop` hook that returned it directly would force an extra full-context model turn. |
 
 The injection budget is deliberately small: roughly 130 tokens on a refresh turn and 35
 on the others. A hook that re-sent the whole `SKILL.md` every turn would cost more than
@@ -52,6 +52,8 @@ interpreter you want the hooks to use.
   read record for that path, so re-reading genuinely changed content is silent. The
   rerun check ignores cheap, legitimately-repeated commands like `git status` and only
   matches build/test/lint runners.
+- **Compaction resets the record.** After `/compact` or `/clear` the earlier tool output is
+  gone from context, so the read/command history is dropped and re-reading is silent again.
 - **State is advisory.** Batched tool calls in one turn race on read-modify-write, so
   an occasional lost update just means one missed warning. Nothing about the session
   depends on `~/.claude/state/token-efficiency/`; deleting it is always safe, and files

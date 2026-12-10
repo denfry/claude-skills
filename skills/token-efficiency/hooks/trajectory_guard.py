@@ -43,9 +43,21 @@ def _normalize(cmd: str) -> str:
 
 
 def _response_lines(event: dict) -> int:
+    """Lines a Read returned. Claude Code reports {"type": "text", "file": {"numLines": ...}}."""
     resp = event.get("tool_response")
-    text = resp.get("text", "") if isinstance(resp, dict) else str(resp or "")
-    return text.count("\n")
+    if isinstance(resp, dict):
+        file = resp.get("file")
+        if isinstance(file, dict):
+            try:
+                return int(file.get("numLines") or 0) or str(file.get("content", "")).count("\n")
+            except (TypeError, ValueError):
+                return str(file.get("content", "")).count("\n")
+        return str(resp.get("text", "")).count("\n")
+    return str(resp or "").count("\n")
+
+
+def _edited_path(tool_input: dict) -> str:
+    return str(tool_input.get("file_path") or tool_input.get("notebook_path") or "").replace("\\", "/")
 
 
 def _check_read(event: dict, state: dict, turn: int, prompt_id: str):
@@ -129,7 +141,7 @@ def main() -> None:
     elif tool == "Read":
         message = _check_read(event, state, turn, prompt_id)
     elif tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
-        path = str((event.get("tool_input") or {}).get("file_path") or "").replace("\\", "/")
+        path = _edited_path(event.get("tool_input") or {})
         if path:
             state["edited"][path] = prompt_id
             state["reads"].pop(path, None)  # content changed; a later read is legitimate

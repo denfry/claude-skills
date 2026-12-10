@@ -72,11 +72,15 @@ def main() -> None:
 
     event = _state.read_event()
     session_id = event.get("session_id", "unknown")
-    prompt = event.get("user_input", "") or ""
+    # Claude Code sends the text as `prompt`; `user_input` is kept for older payloads.
+    prompt = str(event.get("prompt") or event.get("user_input") or "")
 
     state = _state.load(session_id)
     state["turn"] = int(state.get("turn", 0)) + 1
     turn = state["turn"]
+    # A waste notice queued by the Stop hook rides along with this prompt: delivering it
+    # from Stop itself would force an extra model turn just to read it.
+    notice = state.pop("pending_notice", "")
     _state.save(session_id, state)
 
     if turn == 1:
@@ -94,6 +98,8 @@ def main() -> None:
     else:
         text = _read("CORE_SHORT.md", FALLBACK_CORE)
 
+    if notice:
+        text = f"{text}\n\n{notice}"
     _state.emit_context("UserPromptSubmit", text)
 
 
