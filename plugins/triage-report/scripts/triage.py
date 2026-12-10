@@ -129,9 +129,9 @@ def parse_rust(text: str, own: list) -> list:
         return []
     msg = m.group(2) or (m.group(4) or "").strip()
     frames = []
-    for fm in re.finditer(r"^[ \t]*\d+:[ \t]+(?:0x[0-9a-f]+ - )?(\S[^\n]*?)[ \t]*\n"
+    for fm in re.finditer(r"^[ \t]*\d+:[ \t]+(?:0x[0-9a-f]+ - )?(\S[^\n]*)\n"
                           r"(?:[ \t]+at (\S+))?", text, re.M):
-        func, where = fm.group(1), fm.group(2) or ""
+        func, where = fm.group(1).rstrip(), fm.group(2) or ""
         frames.append({"func": func, "where": mask(where), "own": _own(func, where, own)})
     if not frames:
         loc = m.group(3)
